@@ -9,7 +9,10 @@ export interface SourceError {
 }
 
 export interface SourceDiagnostics {
+  /** A source could not be read; totals for it are incomplete. */
   sourceErrors?: SourceError[];
+  /** Known history gaps that are not read failures; clients must not treat these as unavailable sources. */
+  coverageNotes?: string[];
 }
 
 export interface ModelBreakdown extends CostAvailability {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 const SourceErrorsSchema = z.array(z.object({ agent: z.string(), message: z.string() })).optional();
+const CoverageNotesSchema = z.array(z.string()).optional();
 
 export const ModelBreakdownSchema = z.object({
   costAvailable: z.boolean().optional(),
@@ -41,6 +42,7 @@ export const TotalsSchema = z.object({
 
 export const DailyResponseSchema = z.object({
   sourceErrors: SourceErrorsSchema,
+  coverageNotes: CoverageNotesSchema,
   daily: z.array(DailyEntrySchema).default([]),
   totals: TotalsSchema,
 });
@@ -52,6 +54,7 @@ export const ProjectEntrySchema = z.object({
 
 export const ProjectsResponseSchema = z.object({
   sourceErrors: SourceErrorsSchema,
+  coverageNotes: CoverageNotesSchema,
   projects: z.record(z.array(DailyEntrySchema).default([])).default({}),
 });
 
@@ -85,6 +88,7 @@ const BlockEntrySchema = z.object({
 
 export const BlocksResponseSchema = z.object({
   sourceErrors: SourceErrorsSchema,
+  coverageNotes: CoverageNotesSchema,
   blocks: z.array(BlockEntrySchema).default([]),
 });
 
@@ -118,6 +122,7 @@ const ProductivityKPIsSchema = z.object({
 
 const AnalyticsResponseSchema = z.object({
   sourceErrors: SourceErrorsSchema,
+  coverageNotes: CoverageNotesSchema,
   codeChangeTrend: z.array(DailyCodeChangeSchema).default([]),
   toolUsageDistribution: z.array(ToolUsageEntrySchema).default([]),
   productivityKPIs: ProductivityKPIsSchema,
@@ -234,6 +239,7 @@ export const SessionDetailSchema = z.object({
 
 const SessionAnalyticsResponseSchema = z.object({
   sourceErrors: SourceErrorsSchema,
+  coverageNotes: CoverageNotesSchema,
 
   summary: z.object({
     costAvailable: z.boolean().optional(),

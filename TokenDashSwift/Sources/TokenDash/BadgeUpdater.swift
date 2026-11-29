@@ -362,6 +362,7 @@ import AppKit
             var blockResults: [BlocksResponse] = []
             var projectResults: [ProjectsResponse] = []
             var status = UsageFetchStatus()
+            var coverageNotes = Set<String>()
 
             for agent in agents {
                 // A forced refresh uses fresh daemon data; launch and cached
@@ -371,17 +372,20 @@ import AppKit
                     dailyResults.append(d)
                     status.succeeded()
                     for failure in d.sourceErrors ?? [] { status.failed(failure.agent) }
+                    coverageNotes.formUnion(d.coverageNotes ?? [])
                 } catch { status.failed(agent) }
                 // One 5-minute base serves every chart range (PRD v1.9.1).
                 do {
                     let b = try await api.getBlocks(agent: agent, refresh: forceRefresh, granularity: .fiveMin)
                     blockResults.append(b)
                     for failure in b.sourceErrors ?? [] { status.failed(failure.agent) }
+                    coverageNotes.formUnion(b.coverageNotes ?? [])
                 } catch { status.failed(agent) }
                 do {
                     let p = try await api.getProjects(agent: agent, refresh: forceRefresh)
                     projectResults.append(p)
                     for failure in p.sourceErrors ?? [] { status.failed(failure.agent) }
+                    coverageNotes.formUnion(p.coverageNotes ?? [])
                 } catch { status.failed(agent) }
             }
             try status.requireSuccess(sourceCount: agents.count)
@@ -441,6 +445,7 @@ import AppKit
             self.state.todaySummary = summary
             self.state.cacheRate = cacheRate
             self.state.errorMessage = status.warning
+            self.state.coverageNotes = coverageNotes.sorted()
             if !granularityMatched {
                 NSLog("[TokenDash] blocks granularity mismatch — fell back to Today view")
             }

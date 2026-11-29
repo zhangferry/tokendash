@@ -123,10 +123,11 @@ export async function fetchBlocks(agent = 'claude', project = '', refresh = fals
     const { values, sourceErrors } = await collectSources(sources, async source => {
       const projects = project ? Object.keys((await fetchProjects(source, refresh)).projects).filter(name => projectName(name) === project) : [''];
       const responses = await Promise.all(projects.map(name => fetchBlocks(source, name, refresh)));
-      return { blocks: responses.flatMap((response, index) => response.blocks.map(block => ({ ...block, id: source + ':' + index + ':' + block.id }))), sourceErrors: responses.flatMap(response => response.sourceErrors ?? []) };
+      return { blocks: responses.flatMap((response, index) => response.blocks.map(block => ({ ...block, id: source + ':' + index + ':' + block.id }))), sourceErrors: responses.flatMap(response => response.sourceErrors ?? []), coverageNotes: responses.flatMap(response => response.coverageNotes ?? []) };
     });
     const errors = [...sourceErrors, ...values.flatMap(response => response.sourceErrors)];
-    return { blocks: values.flatMap(response => response.blocks).sort((a, b) => a.startTime.localeCompare(b.startTime)), ...(errors.length ? { sourceErrors: errors } : {}) };
+    const coverageNotes = [...new Set(values.flatMap(response => response.coverageNotes ?? []))];
+    return { blocks: values.flatMap(response => response.blocks).sort((a, b) => a.startTime.localeCompare(b.startTime)), ...(errors.length ? { sourceErrors: errors } : {}), ...(coverageNotes.length ? { coverageNotes } : {}) };
   }
   const res = await fetch(`${BASE}/blocks${qs(agent, { ...(project ? { project } : {}), ...(refresh ? { refresh: '1' } : {}) })}`);
   if (!res.ok) {

@@ -100,14 +100,13 @@ describe('Antigravity HTTP integration', () => {
     expect(detail.status).toBe(404);
   });
 
-  it('reports legacy coverage gaps on every usage response while keeping readable totals', async () => {
+  it('reports legacy coverage gaps as notes on every usage response without marking the source failed', async () => {
     mkdirSync(join(root, 'conversations'), { recursive: true });
     writeFileSync(join(root, 'conversations', 'legacy-conversation.pb'), Buffer.from([0xff, 0x01]));
     for (const endpoint of ['daily', 'monthly', 'session', 'projects', 'blocks']) {
       const response = await get(`/${endpoint}?agent=antigravity&refresh=1`);
-      expect(response.sourceErrors).toEqual(expect.arrayContaining([
-        expect.objectContaining({ agent: 'antigravity', message: expect.stringMatching(/legacy|\.pb|older/i) }),
-      ]));
+      expect(response.coverageNotes).toEqual(expect.arrayContaining([expect.stringMatching(/legacy|\.pb|older/i)]));
+      expect(response.sourceErrors).toBeUndefined();
       if (response.totals) expect(response.totals.totalTokens).toBe(160);
     }
   });

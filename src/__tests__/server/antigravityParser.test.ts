@@ -115,13 +115,17 @@ describe('Antigravity usage accounting', () => {
     transcript('one', [{ ...jsonUsage(), status: 'CANCELLED' }, { ...jsonUsage(2), status: 'ERROR' }]);
     expect(getDailyResponse().totals.totalTokens).toBe(692);
   });
-  it('keeps tokenless model enum rows out of consumption and reports missing usage', () => {
+  it('keeps tokenless model enum rows out of consumption and reports missing usage as a coverage note', () => {
     db('one', [generation(1, field(1, 1525))]);
-    expect(getDailyResponse().totals.totalTokens).toBe(0); expect(getDailyResponse().sourceErrors?.[0].message).toContain('usage');
+    const response = getDailyResponse();
+    expect(response.totals.totalTokens).toBe(0); expect(response.coverageNotes?.join(' ')).toContain('usage');
+    expect(response.sourceErrors).toBeUndefined();
   });
-  it('reports only-old-format histories instead of presenting complete zero usage', () => {
+  it('reports only-old-format histories as a coverage note instead of a failed source or complete zero usage', () => {
     mkdirSync(join(root, 'conversations')); writeFileSync(join(root, 'conversations', 'old.pb'), 'opaque');
-    expect(isAntigravityAccessible()).toBe(true); expect(getDailyResponse().sourceErrors?.[0].message).toContain('legacy');
+    expect(isAntigravityAccessible()).toBe(true);
+    const response = getDailyResponse();
+    expect(response.coverageNotes?.join(' ')).toContain('legacy'); expect(response.sourceErrors).toBeUndefined();
   });
   it('deduplicates migration copies by session and request identities', () => {
     const copied = join(root, 'copy'); db('one', [generation(1)]); db('one', [generation(1)], copied);

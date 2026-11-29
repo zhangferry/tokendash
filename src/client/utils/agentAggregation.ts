@@ -11,11 +11,17 @@ export function mergeProjects(responses: ProjectsResponse[]): ProjectsResponse {
     const name = projectName(path);
     projects[name] = mergeDailyResponses([{ daily: projects[name] ?? [] }, { daily: days }]).daily;
   }
-  const sourceErrors = responses.flatMap(response => response.sourceErrors ?? []);
-  return { projects, ...(sourceErrors.length ? { sourceErrors } : {}) };
+  return { projects, ...mergeDiagnostics(responses) };
 }
 
-export function mergeDailyResponses(responses: Pick<DailyResponse, 'daily' | 'sourceErrors'>[]): DailyResponse {
+/** Read failures stay distinct from coverage notes so clients never report a readable source as unavailable. */
+export function mergeDiagnostics(responses: Pick<DailyResponse, 'sourceErrors' | 'coverageNotes'>[]): Pick<DailyResponse, 'sourceErrors' | 'coverageNotes'> {
+  const sourceErrors = responses.flatMap(response => response.sourceErrors ?? []);
+  const coverageNotes = [...new Set(responses.flatMap(response => response.coverageNotes ?? []))];
+  return { ...(sourceErrors.length ? { sourceErrors } : {}), ...(coverageNotes.length ? { coverageNotes } : {}) };
+}
+
+export function mergeDailyResponses(responses: Pick<DailyResponse, 'daily' | 'sourceErrors' | 'coverageNotes'>[]): DailyResponse {
   const days = new Map<string, DailyEntry>();
   for (const response of responses) for (const entry of response.daily) {
     let day = days.get(entry.date);
@@ -46,7 +52,7 @@ export function mergeDailyResponses(responses: Pick<DailyResponse, 'daily' | 'so
   }
   const sourceErrors = responses.flatMap(response => response.sourceErrors ?? []);
   if (sourceErrors.length) totals.costAvailable = false;
-  return { daily, totals, ...(sourceErrors.length ? { sourceErrors } : {}) };
+  return { daily, totals, ...mergeDiagnostics(responses) };
 }
 
 export function mergeAnalytics(responses: AnalyticsResponse[]): AnalyticsResponse {

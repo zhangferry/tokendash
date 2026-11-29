@@ -123,3 +123,31 @@ percentage"（SwiftUI 菜单栏与跨平台 popover）。
   `/api/blocks` 当日 17:00 桶 6,404,308 token（另有 09/10/11/16/20/21 点数据），
   `/api/agents` 包含 antigravity，`/api/quota` Antigravity 四个窗口状态 ok。
   未发布 npm/GitHub Release。
+
+## 修复：菜单栏把覆盖说明误报为"antigravity unavailable"
+
+用户反馈菜单栏 token 统计不对。根因：Swift `BadgeUpdater.performFullUpdate` 把响应里的每条
+`sourceErrors` 记为"该来源失败"，而 Antigravity 把两类**覆盖说明**（未计量 generation、
+旧 `.pb` 不可离线读）也放进了 `sourceErrors`，于是菜单栏在数据读取成功（2,500 万+ token）
+的情况下仍显示红色横幅 "Partial usage: antigravity unavailable."，并连带把费用标成
+partial estimate。
+
+修复：
+
+- 协议：`SourceDiagnostics` 新增可选 `coverageNotes?: string[]`（Zod 同步），语义为"已知历史
+  缺口，非读取失败"。Antigravity 的三类说明改走该字段；`sourceErrors` 只保留真实读取失败。
+- 解析器快照缓存同时保存 notes；notes 不阻止缓存（只有 errors 才使快照不缓存）。
+- Web：`mergeDiagnostics()` 在 All Agents 聚合中合并 notes；Dashboard 以 `role="note"`
+  灰色文字显示 "Coverage notes: …"，不再触发 amber 的 "Totals are incomplete"。
+- Swift：`DailyResponse/BlocksResponse/ProjectsResponse` 解码 `coverageNotes`，
+  `AppState.coverageNotes` 去重排序后在 popover 以 9pt 次级文字显示，仅在无错误时出现。
+- 测试：parser/routes 单测改为断言 notes 且 `sourceErrors` 为空；e2e fixture 改为
+  `coverageNotes` 并断言不出现 "Totals are incomplete"；新增 Swift 用例
+  `testCoverageNotesDoNotMarkReadableSourceUnavailable`。
+
+验证（21:20–21:30）：typecheck、348 单测、57 E2E、56 Swift、`build:app`、签名校验通过。
+替换并重启 `/Applications/TokenDash.app` 后，实际 `3456`：`/api/daily?agent=antigravity`
+`sourceErrors` 为空、`coverageNotes` 2 条、总量 28,498,020；blocks 同样。
+
+未改动：Antigravity 全部模型未定价（`costAvailable=false`），因此菜单栏费用仍显示
+"Partial estimate"，这是既有约定，与来源可用性无关。

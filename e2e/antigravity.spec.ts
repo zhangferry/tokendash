@@ -40,19 +40,19 @@ test('All Agents includes Antigravity token usage', async ({ page }) => {
   await expect(totalCard.locator('span').nth(1)).toHaveText(formatTokens(expected));
 });
 
-test('Antigravity displays legacy history coverage gaps alongside available usage', async ({ page }) => {
+test('Antigravity shows legacy coverage gaps as notes without flagging totals as broken', async ({ page }) => {
   await mockApiRoutes(page, { agents: ['antigravity'] });
   await page.route('**/api/daily*', route => route.fulfill({
     json: {
       ...generateDailyResponse('antigravity'),
-      sourceErrors: [{ agent: 'antigravity', message: '4 legacy .pb conversations are not readable offline.' }],
+      coverageNotes: ['4 legacy .pb conversations are not readable offline.'],
     },
   }));
   await page.goto('/');
   await expect(page.locator('span:text-is("Total tokens")')).toBeVisible();
-  const warning = page.getByRole('status').filter({ hasText: 'Totals are incomplete' });
-  await expect(warning).toContainText('Antigravity');
-  await expect(warning).toContainText('4 legacy .pb conversations');
+  const note = page.getByRole('note').filter({ hasText: 'Coverage notes' });
+  await expect(note).toContainText('4 legacy .pb conversations');
+  await expect(page.getByRole('status').filter({ hasText: 'Totals are incomplete' })).toHaveCount(0);
 });
 
 test('All Agents retains healthy usage when Antigravity fails', async ({ page }) => {

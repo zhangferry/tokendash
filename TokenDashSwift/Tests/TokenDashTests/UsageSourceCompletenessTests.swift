@@ -61,6 +61,18 @@ final class UsageSourceCompletenessTests: XCTestCase {
         XCTAssertTrue(state.tooltipText.contains("partial estimate"))
     }
 
+    func testCoverageNotesDoNotMarkReadableSourceUnavailable() async {
+        let state = AppState()
+        let api = PartialUsageAPI(agents: ["claude", "antigravity"], noted: ["antigravity"])
+        let updater = BadgeUpdater(state: state, client: api)
+        await updater.performFullUpdate(forceRefresh: true, forceQuota: true)
+
+        XCTAssertEqual(state.todaySummary?.tokens, 2400)
+        XCTAssertNil(state.errorMessage, "A legacy-format history gap is not a read failure")
+        XCTAssertEqual(state.coverageNotes, ["4 legacy Antigravity .pb conversation(s) cannot be read offline; historical token coverage is incomplete."])
+        XCTAssertFalse(state.tooltipText.contains("unavailable"))
+    }
+
     func testNoInstalledSourcesIsNotAllFailed() async {
         let state = AppState()
         let updater = BadgeUpdater(state: state, client: PartialUsageAPI(agents: []))
@@ -74,11 +86,17 @@ private actor PartialUsageAPI: APIClientProtocol {
     let agents: [String]
     let failing: Set<String>
     let priceAvailable: Bool
+    let noted: Set<String>
 
-    init(agents: [String], failing: Set<String> = [], priceAvailable: Bool = true) {
+    init(agents: [String], failing: Set<String> = [], priceAvailable: Bool = true, noted: Set<String> = []) {
         self.agents = agents
         self.failing = failing
         self.priceAvailable = priceAvailable
+        self.noted = noted
+    }
+
+    private var legacyNote: [String]? {
+        noted.isEmpty ? nil : ["4 legacy Antigravity .pb conversation(s) cannot be read offline; historical token coverage is incomplete."]
     }
 
     func getAgents() async throws -> AgentsResponse {
@@ -95,17 +113,17 @@ private actor PartialUsageAPI: APIClientProtocol {
                                                outputTokens: 200, cacheCreationTokens: 300,
                                                cacheReadTokens: 600, totalTokens: 1200,
                                                totalCost: 2, modelsUsed: ["deepseek-flash"],
-                                               modelBreakdowns: [model], costAvailable: priceAvailable)])
+                                               modelBreakdowns: [model], costAvailable: priceAvailable)], coverageNotes: legacyNote)
     }
 
     func getBlocks(agent: String, refresh: Bool, granularity: BlocksGranularity) async throws -> BlocksResponse {
         try check(agent)
-        return BlocksResponse(blocks: [])
+        return BlocksResponse(blocks: [], coverageNotes: legacyNote)
     }
 
     func getProjects(agent: String, refresh: Bool) async throws -> ProjectsResponse {
         try check(agent)
-        return ProjectsResponse(projects: [:])
+        return ProjectsResponse(projects: [:], coverageNotes: legacyNote)
     }
 
     func getQuota(refresh: Bool) async throws -> QuotaResponse { QuotaResponse(providers: []) }

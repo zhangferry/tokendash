@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BlockGranularity } from './claudeJsonlParser.js';
-import type { BlocksResponse, DailyEntry, DailyResponse, ModelBreakdown, ProjectsResponse, SourceError } from '../shared/types.js';
+import type { BlocksResponse, DailyEntry, DailyResponse, ModelBreakdown, ProjectsResponse, SourceDiagnostics, SourceError } from '../shared/types.js';
 import { modelCost, modelCostWithFallback } from '../shared/modelPricing.js';
 import { openSqliteReader } from './sqliteReader.js';
 import { antigravityFingerprint, scanAntigravitySources, type AntigravitySource } from './antigravityDataSources.js';
@@ -19,7 +19,7 @@ interface UsageEvent extends AntigravityUsage {
   stepIndices: number[];
   sourceFormat: 'generation' | 'step' | 'jsonl';
 }
-interface Snapshot { fingerprint?: string; events: UsageEvent[]; errors: SourceError[]; root: string; discoveryRoot?: string }
+interface Snapshot { fingerprint?: string; events: UsageEvent[]; errors: SourceError[]; notes: string[]; root: string; discoveryRoot?: string }
 const snapshots = new Map<string, Snapshot>();
 const DEFAULT_TZ = 'Asia/Shanghai';
 const MINUTES: Record<BlockGranularity, number> = { hour: 60, '15m': 15, '5m': 5, '1m': 1 };
@@ -49,7 +49,7 @@ function readProjects(root: string): Map<string, string> {
     return new Map(db.all('SELECT conversation_id, workspace_uris FROM conversation_summaries').flatMap(row => typeof row.conversation_id === 'string' ? [[row.conversation_id, projectOf(row.workspace_uris)] as const] : []));
   } finally { db.close(); }
 }
-function databaseEvents(source: AntigravitySource, project: string, transcriptTimes: Map<number, string>): { events: UsageEvent[]; errors: SourceError[] } {
+function databaseEvents(source: AntigravitySource, project: string, transcriptTimes: Map<number, string>): { events: UsageEvent[]; errors: SourceError[]; notes: string[] } {
   const db = openSqliteReader(source.database!);
   let rows: Record<string, unknown>[];
   try {
@@ -62,7 +62,7 @@ function databaseEvents(source: AntigravitySource, project: string, transcriptTi
     if (tables.has('steps')) queries.push("SELECT 'step' AS kind, idx, hex(metadata) AS data FROM steps");
     rows = db.all(queries.join(' UNION ALL '));
   } finally { db.close(); }
-  const errors: SourceError[] = []; const events: UsageEvent[] = [];
+  const errors: SourceError[] = []; const events: UsageEvent[] = []; const notes: string[] = [];
   const parsed = rows.flatMap(row => {
     if ((row.kind !== 'generation' && row.kind !== 'step') || !Number.isSafeInteger(row.idx) || Number(row.idx) < 0 || typeof row.data !== 'string') {
       errors.push(issue('Some Antigravity database records have unsupported metadata; coverage is incomplete.')); return [];
@@ -77,7 +77,7 @@ function databaseEvents(source: AntigravitySource, project: string, transcriptTi
   const model = [...generations].reverse().find(row => row.metadata.model)?.metadata.model ?? 'unknown';
   for (const row of [...generations, ...steps]) {
     const indices = row.kind === 'step' ? [row.idx] : row.metadata.stepIndices;
-    if (row.kind === 'generation' && !row.metadata.usages.length) errors.push(issue('Some Antigravity generations have no recorded token usage; token coverage is incomplete.'));
+    if (row.kind === 'generation' && !row.metadata.usages.length) notes.push('Some Antigravity generations have no recorded token usage; token coverage is incomplete.');
     for (const [attempt, used] of row.metadata.usages.entries()) {
       const signature = usageSignature(used);
       if (row.kind === 'step') {
@@ -99,9 +99,9 @@ function databaseEvents(source: AntigravitySource, project: string, transcriptTi
         timestamp, model: row.metadata.model ?? model, project, stepIndices: indices, sourceFormat: row.kind });
     }
   }
-  return { events, errors };
+  return { events, errors, notes };
 }
-function transcriptEvents(source: AntigravitySource, project: string): { events: UsageEvent[]; errors: SourceError[]; timestamps: Map<number, string> } {
+function transcriptEvents(source: AntigravitySource, project: string): { events: UsageEvent[]; errors: SourceError[]; notes: string[]; timestamps: Map<number, string> } {
   const text = readFileSync(source.transcript!, 'utf8');
   const rows = new Map<number, UsageEvent>(); const timestamps = new Map<number, string>(); let invalid = false; let missing = false;
   for (const line of text.split('\n')) {
@@ -128,7 +128,8 @@ function transcriptEvents(source: AntigravitySource, project: string): { events:
   }
   return { events: [...rows.values()], timestamps, errors: [
     ...(invalid ? [issue('Some Antigravity transcript records are malformed or incomplete and were excluded.')] : []),
-    ...(missing ? [issue('Some Antigravity model responses have no recorded token usage; coverage is incomplete.')] : []),
+  ], notes: [
+    ...(missing ? ['Some Antigravity model responses have no recorded token usage; coverage is incomplete.'] : []),
   ] };
 }
 function deduplicate(events: UsageEvent[]): UsageEvent[] {
@@ -158,9 +159,9 @@ function retainFailedRecords(previous: UsageEvent[], current: UsageEvent[]): Usa
   // Replace decoded slots, retaining missing slots until a complete read succeeds.
   return [...new Map([...previous, ...current].map(event => [event.key, event])).values()];
 }
-export function parseAntigravityUsage(options?: { force?: boolean }): { events: UsageEvent[]; sourceErrors: SourceError[]; coverage: { sessions: number; sqliteSessions: number; legacySessions: number; meteredSessions: number } } {
+export function parseAntigravityUsage(options?: { force?: boolean }): { events: UsageEvent[]; sourceErrors: SourceError[]; coverageNotes: string[]; coverage: { sessions: number; sqliteSessions: number; legacySessions: number; meteredSessions: number } } {
   if (options?.force) clearAntigravityCache();
-  const scan = scanAntigravitySources(); const errors = [...scan.errors]; const collected: UsageEvent[] = []; const active = new Set<string>();
+  const scan = scanAntigravitySources(); const errors = [...scan.errors]; const notes: string[] = []; const collected: UsageEvent[] = []; const active = new Set<string>();
   const projects = new Map<string, Map<string, string>>();
   for (const source of scan.sources) {
     const key = `${source.root}:${source.id}`; active.add(key);
@@ -168,8 +169,8 @@ export function parseAntigravityUsage(options?: { force?: boolean }): { events: 
     try {
       const fingerprint = antigravityFingerprint([source.database, source.database && `${source.database}-wal`, source.transcript, summary, `${summary}-wal`]);
       const previous = snapshots.get(key);
-      if (previous?.fingerprint === fingerprint) { collected.push(...previous.events); errors.push(...previous.errors); continue; }
-      let project = 'unknown'; const nextErrors: SourceError[] = [];
+      if (previous?.fingerprint === fingerprint) { collected.push(...previous.events); errors.push(...previous.errors); notes.push(...previous.notes); continue; }
+      let project = 'unknown'; const nextErrors: SourceError[] = []; const nextNotes: string[] = [];
       if (!projects.has(source.root)) {
         try { projects.set(source.root, readProjects(source.root)); }
         catch { projects.set(source.root, new Map()); nextErrors.push(issue('Antigravity project metadata could not be read; projects may be unassigned.')); }
@@ -185,7 +186,7 @@ export function parseAntigravityUsage(options?: { force?: boolean }): { events: 
         try {
           const parsed = databaseEvents(source, project, transcript?.timestamps ?? new Map());
           events.push(...(parsed.errors.length ? retainFailedRecords(previous?.events.filter(event => event.sourceFormat !== 'jsonl') ?? [], parsed.events) : parsed.events));
-          nextErrors.push(...parsed.errors);
+          nextErrors.push(...parsed.errors); nextNotes.push(...parsed.notes);
         }
         catch {
           events.push(...(previous?.events.filter(event => event.sourceFormat !== 'jsonl') ?? []));
@@ -196,12 +197,12 @@ export function parseAntigravityUsage(options?: { force?: boolean }): { events: 
         if (transcript) {
           const fallbackEvents = transcript.events.map(event => event.model === 'unknown' ? { ...event, model: events[0]?.model ?? 'unknown' } : event);
           events.push(...(transcript.errors.length ? retainFailedRecords(previous?.events.filter(event => event.sourceFormat === 'jsonl') ?? [], fallbackEvents) : fallbackEvents));
-          nextErrors.push(...transcript.errors);
+          nextErrors.push(...transcript.errors); nextNotes.push(...transcript.notes);
         } else events.push(...(previous?.events.filter(event => event.sourceFormat === 'jsonl') ?? []));
       }
-      // Failed reads are deliberately not cached as successful revisions.
-      snapshots.set(key, { fingerprint: nextErrors.length ? undefined : fingerprint, events, errors: nextErrors, root: source.root, discoveryRoot: source.discoveryRoot });
-      collected.push(...events); errors.push(...nextErrors);
+      // Failed reads are deliberately not cached as successful revisions. Notes do not block caching.
+      snapshots.set(key, { fingerprint: nextErrors.length ? undefined : fingerprint, events, errors: nextErrors, notes: nextNotes, root: source.root, discoveryRoot: source.discoveryRoot });
+      collected.push(...events); errors.push(...nextErrors); notes.push(...nextNotes);
     } catch {
       const previous = snapshots.get(key); if (previous) collected.push(...previous.events);
       errors.push(issue('Antigravity source metadata could not be read; showing any last successful usage snapshot.'));
@@ -220,9 +221,9 @@ export function parseAntigravityUsage(options?: { force?: boolean }): { events: 
   const sqliteIds = new Set(scan.sources.filter(source => source.database).map(source => source.id));
   const readable = new Set(scan.sources.filter(source => source.database || source.transcript).map(source => source.id));
   const legacyIds = new Set(scan.sources.filter(source => source.legacy && !readable.has(source.id)).map(source => source.id));
-  if (legacyIds.size) errors.push(issue(`${legacyIds.size} legacy Antigravity .pb conversation(s) cannot be read offline; historical token coverage is incomplete.`));
+  if (legacyIds.size) notes.push(`${legacyIds.size} legacy Antigravity .pb conversation(s) cannot be read offline; historical token coverage is incomplete.`);
   const events = deduplicate(collected);
-  return { events, sourceErrors: [...new Map(errors.map(error => [error.message, error])).values()],
+  return { events, sourceErrors: [...new Map(errors.map(error => [error.message, error])).values()], coverageNotes: [...new Set(notes)],
     coverage: { sessions: sessionIds.size, sqliteSessions: sqliteIds.size, legacySessions: legacyIds.size, meteredSessions: new Set(events.filter(event => event.totalTokens > 0).map(event => event.sessionId)).size } };
 }
 
@@ -270,12 +271,12 @@ export function getDailyResponse(options?: { timezone?: string; force?: boolean 
   const parsed = parseAntigravityUsage(options); const events = price(parsed.events); const totals = empty(); for (const event of events) add(totals, event);
   return { daily: dailyRows(events, options?.timezone ?? DEFAULT_TZ), totals: { inputTokens: totals.inputTokens, outputTokens: totals.outputTokens,
     cacheCreationTokens: totals.cacheWriteTokens, cacheReadTokens: totals.cacheReadTokens, totalTokens: totals.totalTokens, totalCost: totals.cost, costAvailable: totals.costAvailable, estimatedTokens: 0 },
-    ...(parsed.sourceErrors.length ? { sourceErrors: parsed.sourceErrors } : {}) };
+    ...diagnostics(parsed) };
 }
 export function getProjectsResponse(options?: { timezone?: string; force?: boolean }): ProjectsResponse {
   const parsed = parseAntigravityUsage(options); const events = price(parsed.events); const projects: Record<string, DailyEntry[]> = {};
   for (const project of new Set(events.map(event => event.project))) projects[project] = dailyRows(events.filter(event => event.project === project), options?.timezone ?? DEFAULT_TZ);
-  return { projects, ...(parsed.sourceErrors.length ? { sourceErrors: parsed.sourceErrors } : {}) };
+  return { projects, ...diagnostics(parsed) };
 }
 export function getBlocksResponse(options?: { project?: string | null; timezone?: string; granularity?: BlockGranularity; force?: boolean }): BlocksResponse {
   const parsed = parseAntigravityUsage(options); const timezone = options?.timezone ?? DEFAULT_TZ; const granularity = options?.granularity ?? 'hour'; const minutes = MINUTES[granularity];
@@ -287,5 +288,8 @@ export function getBlocksResponse(options?: { project?: string | null; timezone?
     endTime: key.slice(0, 14).replace(' ', 'T') + String(Number(key.slice(14)) + minutes - 1).padStart(2, '0') + ':59',
     actualEndTime: null, isActive: false, isGap: false, entries: acc.entries, tokenCounts: { inputTokens: acc.inputTokens, outputTokens: acc.outputTokens,
       cacheCreationInputTokens: acc.cacheWriteTokens, cacheReadInputTokens: acc.cacheReadTokens }, totalTokens: acc.totalTokens, costUSD: acc.cost, costAvailable: acc.costAvailable, models: [...models.keys()],
-  })), ...(parsed.sourceErrors.length ? { sourceErrors: parsed.sourceErrors } : {}) };
+  })), ...diagnostics(parsed) };
+}
+function diagnostics(parsed: { sourceErrors: SourceError[]; coverageNotes: string[] }): SourceDiagnostics {
+  return { ...(parsed.sourceErrors.length ? { sourceErrors: parsed.sourceErrors } : {}), ...(parsed.coverageNotes.length ? { coverageNotes: parsed.coverageNotes } : {}) };
 }

@@ -1,6 +1,6 @@
 import './appSettings.js';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BlockGranularity } from './claudeJsonlParser.js';
 import type { BlocksResponse, DailyEntry, DailyResponse, ModelBreakdown, ProjectsResponse, SourceError } from '../shared/types.js';
@@ -19,7 +19,7 @@ interface UsageEvent extends AntigravityUsage {
   stepIndices: number[];
   sourceFormat: 'generation' | 'step' | 'jsonl';
 }
-interface Snapshot { fingerprint?: string; events: UsageEvent[]; errors: SourceError[]; root: string }
+interface Snapshot { fingerprint?: string; events: UsageEvent[]; errors: SourceError[]; root: string; discoveryRoot?: string }
 const snapshots = new Map<string, Snapshot>();
 const DEFAULT_TZ = 'Asia/Shanghai';
 const MINUTES: Record<BlockGranularity, number> = { hour: 60, '15m': 15, '5m': 5, '1m': 1 };
@@ -200,7 +200,7 @@ export function parseAntigravityUsage(options?: { force?: boolean }): { events: 
         } else events.push(...(previous?.events.filter(event => event.sourceFormat === 'jsonl') ?? []));
       }
       // Failed reads are deliberately not cached as successful revisions.
-      snapshots.set(key, { fingerprint: nextErrors.length ? undefined : fingerprint, events, errors: nextErrors, root: source.root });
+      snapshots.set(key, { fingerprint: nextErrors.length ? undefined : fingerprint, events, errors: nextErrors, root: source.root, discoveryRoot: source.discoveryRoot });
       collected.push(...events); errors.push(...nextErrors);
     } catch {
       const previous = snapshots.get(key); if (previous) collected.push(...previous.events);
@@ -208,7 +208,12 @@ export function parseAntigravityUsage(options?: { force?: boolean }): { events: 
     }
   }
   for (const [key, previous] of snapshots) if (!active.has(key)) {
-    if (scan.failedRoots.includes(previous.root)) collected.push(...previous.events);
+    const unreadable = scan.failedRoots.some(parent => [previous.root, previous.discoveryRoot].some(root => {
+      if (!root) return false;
+      const path = relative(parent, root);
+      return path === '' || (!isAbsolute(path) && path !== '..' && !path.startsWith(`..${sep}`));
+    }));
+    if (unreadable) collected.push(...previous.events);
     else snapshots.delete(key);
   }
   const sessionIds = new Set(scan.sources.map(source => source.id));

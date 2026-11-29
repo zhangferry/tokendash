@@ -97,6 +97,8 @@ export function CodingPlanSection({ quotas }: CodingPlanSectionProps) {
                   {quota.freshness === 'stale' ? <span className="quota-stale">stale</span> : null}
                 </div>
 
+                {quota.provider === 'antigravity' && <div className="quota-model-name">Account quota used (CLI) · not a token percentage</div>}
+
                 {quota.status.state === 'ok' && windows.length > 0 ? (
                   <div>
                     {groups.map(([name, group]) => <div className="quota-window-group" key={name}>

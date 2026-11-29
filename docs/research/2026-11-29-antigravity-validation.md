@@ -88,3 +88,38 @@
 生产构建、Swift release 构建、App 打包及签名校验、`git diff --check` 均通过。
 新增 15 项 quota 测试与 1 项 Coding Plan E2E，独立审查通过。上文的 324 / 56
 为此前 token-only 里程碑的验证记录。
+
+## 补齐：T3 Code 数据源自动发现
+
+用户反馈 Antigravity 累计 token 很少、周额度却已 13%，且 17 点图表为空。复查确认根因是
+**数据源漏扫**：用户通过 T3 Code 使用 Antigravity，该客户端以每账号的 `--gemini-dir` /
+`--app-data-dir` 启动，历史写入
+`~/.t3/userdata/providers/antigravity/<account>/antigravity-acp`，而发现逻辑只扫描
+`~/.gemini/{antigravity,antigravity-ide,antigravity-cli}`。周额度百分比是账户级共享额度，
+与本地记录的 token 数不构成线性换算；UI 现已标注 "Account quota used (CLI) · not a token
+percentage"（SwiftUI 菜单栏与跨平台 popover）。
+
+修复内容：
+
+- `antigravityDataSources.ts` 自动枚举 T3 每账号目录（跳过隐藏项与 backup 目录）；扫描失败时
+  报告覆盖不完整而不是静默忽略。`TOKENDASH_ANTIGRAVITY_DIRS` 自定义配置仍优先。
+- 快照保留 `discoveryRoot`，父目录暂时不可读时按目录前缀保留 last-good 事件，而不是删除。
+- 新增 `antigravityDataSources.test.ts`（发现、去重、失败路径）与
+  `antigravityDiscoveryRecovery.test.ts`（权限失败恢复）。
+- HTTP 集成新增 T3 用例：自动纳入 `~/.t3` 用量，并把 UTC `09:15` 事件放入上海时区 `17:00`
+  分桶。
+- 测试隔离：`antigravityRoutes.test.ts` 补充 `vi.stubEnv('DSH_HOME', ...)`。在 DeepSeek
+  Harness 内运行时环境自带 `DSH_HOME=~/.dsh`，会让 `/agents` 误报 deepseek 可用。
+
+验证（2026-11-29 21:00–21:05）：
+
+- `npm run typecheck`、348 项单测、57 项 E2E、55 项 Swift 测试、`npm run build:app`、
+  App 代码签名校验均通过。
+- `npx tsx scripts/validate-antigravity-parser.ts`：36 个来源会话（T3 9 个），
+  daily / projects / blocks 聚合一致，总计 **23,582,957 token**（输入 1,878,105、
+  输出 218,204、缓存读取 21,486,648）。
+- 已替换并重启 `/Applications/TokenDash.app`（旧包备份到系统临时目录）。对实际
+  `http://127.0.0.1:3456` 强制刷新：`/api/daily?agent=antigravity` 总量 23,582,957，
+  `/api/blocks` 当日 17:00 桶 6,404,308 token（另有 09/10/11/16/20/21 点数据），
+  `/api/agents` 包含 antigravity，`/api/quota` Antigravity 四个窗口状态 ok。
+  未发布 npm/GitHub Release。

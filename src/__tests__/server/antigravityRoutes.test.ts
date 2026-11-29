@@ -27,6 +27,8 @@ describe('Antigravity HTTP integration', () => {
     vi.stubEnv('TOKENDASH_ANTIGRAVITY_DIRS', JSON.stringify([root]));
     vi.stubEnv('TOKENDASH_USAGE_INDEX_DIR', join(state.home, 'index'));
     vi.stubEnv('TOKENDASH_SETTINGS_FILE', join(state.home, 'settings.json'));
+    // DSH_HOME leaks in when the suite runs inside DeepSeek Harness; keep /agents isolated.
+    vi.stubEnv('DSH_HOME', join(state.home, '.dsh'));
     const parser = await import('../../server/antigravityParser.js');
     clearParser = parser.clearAntigravityCache;
     const { cache } = await import('../../server/cache.js');
@@ -118,5 +120,21 @@ describe('Antigravity HTTP integration', () => {
     expect(statSync(transcript).size).toBe(original.size);
     expect((await get('/daily?agent=antigravity')).totals.totalTokens).toBe(160);
     expect((await get('/daily?agent=antigravity&refresh=1')).totals.totalTokens).toBe(162);
+  });
+
+  it('automatically includes T3 Code usage and places its UTC event in the 17:00 Shanghai bucket', async () => {
+    const logs = join(state.home, '.t3', 'userdata', 'providers', 'antigravity', 'account-test', 'antigravity-acp', 'brain', 't3-session', '.system_generated', 'logs');
+    mkdirSync(logs, { recursive: true });
+    writeFileSync(join(logs, 'transcript_full.jsonl'), JSON.stringify({
+      ...row(1000), model: 'gemini-t3-model', created_at: '2026-11-29T09:15:00Z',
+    }) + '\n');
+    vi.stubEnv('TOKENDASH_ANTIGRAVITY_DIRS', undefined);
+    clearParser();
+    clearHttp();
+    expect((await get('/daily?agent=antigravity&refresh=1')).totals.totalTokens).toBe(1220);
+    const { blocks } = await get('/blocks?agent=antigravity&refresh=1');
+    expect(blocks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ startTime: '2026-11-29T17:00:00', models: expect.arrayContaining(['gemini-t3-model']) }),
+    ]));
   });
 });

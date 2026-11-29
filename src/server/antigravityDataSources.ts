@@ -6,18 +6,37 @@ import type { SourceError } from '../shared/types.js';
 export interface AntigravitySource {
   id: string;
   root: string;
+  /** Logical path used for discovery, retained for parent-directory failures. */
+  discoveryRoot?: string;
   database?: string;
   transcript?: string;
   legacy?: string;
 }
-export function getAntigravityRoots(): string[] {
+function discoverAntigravityRoots(): { roots: string[]; errors: SourceError[]; failedRoots: string[] } {
   const custom = process.env.TOKENDASH_ANTIGRAVITY_DIRS;
   if (custom !== undefined) {
     const roots: unknown = JSON.parse(custom);
     if (!Array.isArray(roots) || roots.some(root => typeof root !== 'string' || !root)) throw new Error('TOKENDASH_ANTIGRAVITY_DIRS must be a JSON array of directories');
-    return [...new Set(roots as string[])];
+    return { roots: [...new Set(roots as string[])], errors: [], failedRoots: [] };
   }
-  return ['antigravity', 'antigravity-ide', 'antigravity-cli'].map(name => join(homedir(), '.gemini', name));
+  const roots = ['antigravity', 'antigravity-ide', 'antigravity-cli'].map(name => join(homedir(), '.gemini', name));
+  const t3Provider = join(homedir(), '.t3', 'userdata', 'providers', 'antigravity');
+  try {
+    // T3 starts agy with a per-account --gemini-dir and --app-data-dir
+    // antigravity-acp. These histories remain readable after T3 exits.
+    for (const account of readdirSync(t3Provider, { withFileTypes: true })) {
+      if ((!account.isDirectory() && !account.isSymbolicLink()) || account.name.startsWith('.') || ['backup', 'backups'].includes(account.name.toLowerCase())) continue;
+      roots.push(join(t3Provider, account.name, 'antigravity-acp'));
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      return { roots, errors: [{ agent: 'antigravity', message: 'The T3 Antigravity data directory could not be scanned; coverage is incomplete.' }], failedRoots: [t3Provider] };
+    }
+  }
+  return { roots, errors: [], failedRoots: [] };
+}
+export function getAntigravityRoots(): string[] {
+  return discoverAntigravityRoots().roots;
 }
 export function antigravityFingerprint(paths: (string | undefined)[]): string {
   return paths.filter((path): path is string => !!path).map(path => {
@@ -26,8 +45,9 @@ export function antigravityFingerprint(paths: (string | undefined)[]): string {
   }).join('|');
 }
 export function scanAntigravitySources(): { sources: AntigravitySource[]; errors: SourceError[]; failedRoots: string[] } {
-  const sources: AntigravitySource[] = []; const errors: SourceError[] = []; const failedRoots: string[] = []; const seen = new Set<string>();
-  for (const root of getAntigravityRoots()) {
+  const discovery = discoverAntigravityRoots();
+  const sources: AntigravitySource[] = []; const errors = [...discovery.errors]; const failedRoots = [...discovery.failedRoots]; const seen = new Set<string>();
+  for (const root of discovery.roots) {
     let normalized: string;
     try { normalized = realpathSync(root); }
     catch (error) {
@@ -37,7 +57,7 @@ export function scanAntigravitySources(): { sources: AntigravitySource[]; errors
     if (seen.has(normalized)) continue; seen.add(normalized);
     const sessions = new Map<string, AntigravitySource>();
     const session = (id: string) => {
-      let value = sessions.get(id); if (!value) { value = { id, root: normalized }; sessions.set(id, value); } return value;
+      let value = sessions.get(id); if (!value) { value = { id, root: normalized, discoveryRoot: root }; sessions.set(id, value); } return value;
     };
     try {
       let conversations: string[] = [];

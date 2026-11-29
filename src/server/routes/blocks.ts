@@ -8,6 +8,7 @@ import { getBlocksResponse as getOpencodeBlocksResponse } from '../opencodeParse
 import { getBlocksResponse as getClaudeBlocksResponse } from '../claudeJsonlParser.js';
 import { getBlocksResponse as getPiBlocksResponse } from '../piParser.js';
 import { getBlocksResponse as getDeepseekBlocksResponse } from '../deepseekParser.js';
+import { getBlocksResponse as getAntigravityBlocksResponse } from '../antigravityParser.js';
 
 function parseGranularity(raw: unknown): BlockGranularity {
   return raw === '15m' || raw === '5m' || raw === '1m' ? raw : 'hour';   // invalid values fall back to hour
@@ -43,7 +44,7 @@ export async function getBlocks(req: Request, res: Response): Promise<void> {
       }
     }
 
-    const data = await fetchBlocksData(agent, project, granularity);
+    const data = await fetchBlocksData(agent, project, granularity, force);
     cache.set(cacheKey, data, GRANULARITY_TTL_MS[granularity]);
     res.json(data);
   } catch (error) {
@@ -56,13 +57,15 @@ export async function getBlocks(req: Request, res: Response): Promise<void> {
   }
 }
 
-async function fetchBlocksData(agent: string, project: string | undefined, granularity: BlockGranularity) {
+async function fetchBlocksData(agent: string, project: string | undefined, granularity: BlockGranularity, force = false) {
   if (agent === 'openclaw') {
     return validateBlocks(getOpenClawBlocksResponse({ project: project || null, granularity }));
   } else if (agent === 'opencode') {
     return validateBlocks(getOpencodeBlocksResponse({ project: project || null, granularity }));
   } else if (agent === 'codex') {
     return validateBlocks(await getCodexBlocksResponse({ project: project || null, granularity }));
+  } else if (agent === 'antigravity') {
+    return validateBlocks(getAntigravityBlocksResponse({ project: project || null, granularity, force }));
   } else if (agent === 'deepseek') {
     return validateBlocks(getDeepseekBlocksResponse({ project: project || null, granularity }));
   } else if (agent === 'pi') {

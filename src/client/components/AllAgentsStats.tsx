@@ -12,6 +12,7 @@ const AGENT_LABELS: Record<string, string> = {
   opencode: 'OpenCode',
   pi: 'Pi',
   deepseek: 'DeepSeek Harness',
+  antigravity: 'Antigravity',
 };
 
 interface AgentStat {
@@ -25,6 +26,7 @@ interface AgentStat {
   dates: string[];
   projects: string[];
   error?: string;
+  warning?: string;
 }
 
 export function AllAgentsStats({ range, onClose }: { range: string; onClose: () => void }) {
@@ -59,8 +61,11 @@ export function AllAgentsStats({ range, onClose }: { range: string; onClose: () 
             for (const d of entries) {
               for (const m of d.modelsUsed) models.add(m);
             }
+            const sourceErrors = [...(daily.sourceErrors ?? []), ...(projects.sourceErrors ?? [])];
+            const warning = [...new Set(sourceErrors.map(error => error.message))].join('; ');
             results.push({
               agent,
+              ...(warning ? { warning } : {}),
               totalTokens: entries.reduce((sum, day) => sum + day.totalTokens, 0),
               totalCost: entries.reduce((sum, day) => sum + day.totalCost, 0),
               costAvailable: entries.every(day => day.costAvailable !== false && day.modelBreakdowns.every(model => model.costAvailable === true || (model.costAvailable === undefined && Boolean(getPricing(model.modelName))))),
@@ -98,7 +103,7 @@ export function AllAgentsStats({ range, onClose }: { range: string; onClose: () 
   const totalCost = stats.reduce((s, r) => s + r.totalCost, 0);
   const totalProjects = stats.reduce((s, r) => s + r.projectCount, 0);
   const totalDays = new Set(stats.flatMap(row => row.dates)).size;
-  const incomplete = stats.some(row => row.error);
+  const incomplete = stats.some(row => row.error || row.warning);
   const allFailed = stats.length > 0 && stats.every(row => row.error);
   const costsIncomplete = incomplete || stats.some(row => row.costAvailable === false);
   const displayCost = (value: number, complete: boolean) => formatCost(value) + (complete ? '' : ' (partial estimate)');
@@ -145,10 +150,10 @@ export function AllAgentsStats({ range, onClose }: { range: string; onClose: () 
                     <tr key={r.agent} className="border-b border-stone-50">
                       <td className="py-2.5 px-3 font-semibold text-stone-700">{AGENT_LABELS[r.agent] || r.agent}</td>
                       <td className="py-2.5 px-3 text-right font-mono text-stone-600">{r.error ? '—' : formatTokens(r.totalTokens)}</td>
-                      <td className="py-2.5 px-3 text-right font-mono text-stone-600">{r.error ? '—' : displayCost(r.totalCost, r.costAvailable !== false)}</td>
+                      <td className="py-2.5 px-3 text-right font-mono text-stone-600">{r.error ? '—' : displayCost(r.totalCost, r.costAvailable !== false && !r.warning)}</td>
                       <td className="py-2.5 px-3 text-right font-mono text-stone-500">{r.projectCount}</td>
                       <td className="py-2.5 px-3 text-right font-mono text-stone-500">{r.activeDays}</td>
-                      <td className="py-2.5 px-3 text-[11px] text-stone-400 truncate max-w-[180px]">{r.error ? <span className="text-rose-500">{r.error}</span> : [...r.models].join(', ') || '—'}</td>
+                      <td className="py-2.5 px-3 text-[11px] text-stone-400 truncate max-w-[180px]">{r.error ? <span className="text-rose-500">{r.error}</span> : <>{[...r.models].join(', ') || '—'}{r.warning && <span className="block text-amber-700" title={r.warning}>{r.warning}</span>}</>}</td>
                     </tr>
                   ))}
                 </tbody>

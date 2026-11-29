@@ -7,6 +7,7 @@ import { getProjectsResponse as getOpencodeProjectsResponse } from '../opencodeP
 import { getProjectsResponse as getClaudeProjectsResponse } from '../claudeJsonlParser.js';
 import { getProjectsResponse as getPiProjectsResponse } from '../piParser.js';
 import { getProjectsResponse as getDeepseekProjectsResponse } from '../deepseekParser.js';
+import { getProjectsResponse as getAntigravityProjectsResponse } from '../antigravityParser.js';
 
 export async function getProjects(req: Request, res: Response): Promise<void> {
   const agent = req.query.agent as string || 'claude';
@@ -29,7 +30,7 @@ export async function getProjects(req: Request, res: Response): Promise<void> {
       }
     }
 
-    const data = await fetchProjectsData(agent);
+    const data = await fetchProjectsData(agent, force);
     cache.set(cacheKey, data);
     res.json(data);
   } catch (error) {
@@ -42,13 +43,15 @@ export async function getProjects(req: Request, res: Response): Promise<void> {
   }
 }
 
-async function fetchProjectsData(agent: string) {
+async function fetchProjectsData(agent: string, force = false) {
   if (agent === 'codex') {
     return getCodexProjectsResponse();
   } else if (agent === 'openclaw') {
     return validateProjects(getOpenClawProjectsResponse());
   } else if (agent === 'opencode') {
     return validateProjects(getOpencodeProjectsResponse());
+  } else if (agent === 'antigravity') {
+    return validateProjects(getAntigravityProjectsResponse({ force }));
   } else if (agent === 'deepseek') {
     return validateProjects(getDeepseekProjectsResponse());
   } else if (agent === 'pi') {

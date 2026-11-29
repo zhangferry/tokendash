@@ -148,6 +148,11 @@ const AGENT_CONFIGS: Record<string, AgentConfig> = {
     ],
     hasAnalytics: true,
   },
+  antigravity: {
+    models: ['gemini-4-hydrogen-high', 'claude-sonnet-4-5'],
+    projects: [{ path: '/Users/test/antigravity-project', weight: 3 }, { path: '/Users/test/antigravity-library', weight: 2 }],
+    hasAnalytics: false,
+  },
   deepseek: {
     models: ['deepseek-flash', 'deepseek-v4-pro'],
     projects: [{ path: '/Users/test/harness-project', weight: 3 }, { path: '/Users/test/harness-library', weight: 2 }],

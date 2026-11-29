@@ -5,6 +5,7 @@ import { getDailyResponse as getClaudeDailyResponse } from '../claudeJsonlParser
 import { getCodexDailyResponse } from '../codexResponseService.js';
 import { getDailyResponse as getOpenClawDailyResponse } from '../openclawParser.js';
 import { getDailyResponse as getDeepseekDailyResponse } from '../deepseekParser.js';
+import { getDailyResponse as getAntigravityDailyResponse } from '../antigravityParser.js';
 
 export async function getSession(req: Request, res: Response): Promise<void> {
   const agent = req.query.agent as string || 'claude';
@@ -27,6 +28,8 @@ export async function getSession(req: Request, res: Response): Promise<void> {
     let data;
     if (agent === 'codex') {
       data = validateDaily(await getCodexDailyResponse());
+    } else if (agent === 'antigravity') {
+      data = validateDaily(getAntigravityDailyResponse({ force }));
     } else if (agent === 'deepseek') {
       data = validateDaily(getDeepseekDailyResponse());
     } else if (agent === 'openclaw') {

@@ -1054,6 +1054,9 @@ function loadSource(agent: string, revision: string): SessionSource {
   } else if (agent === 'pi') {
     const sessions = piSessionsToIndexed();
     source = { sessions, capabilities: transcriptCapabilities(sessions), indexedAt: new Date().toISOString() };
+  } else if (agent === 'antigravity') {
+    // Antigravity currently provides token usage only, without indexed session details.
+    source = { sessions: [], capabilities: NO_SESSION_CAPABILITIES, indexedAt: new Date().toISOString() };
   } else if (agent === 'deepseek') {
     const sessions = deepseekSessionsToIndexed();
     source = { sessions, capabilities: transcriptCapabilities(sessions), indexedAt: new Date().toISOString() };

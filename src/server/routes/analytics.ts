@@ -16,7 +16,7 @@ export async function getAnalytics(req: Request, res: Response): Promise<void> {
   const project = req.query.project as string || undefined;
   const force = req.query.refresh === '1' || req.query.refresh === 'true';
 
-  if (agent === 'codex') {
+  if (agent === 'codex' || agent === 'antigravity') {
     res.json(EMPTY_ANALYTICS);
     return;
   }

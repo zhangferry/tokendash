@@ -6,6 +6,7 @@ import { isOpenClawAccessible } from './openclawParser.js';
 import { isOpencodeAccessible } from './opencodeParser.js';
 import { isPiAccessible } from './piParser.js';
 import { isDeepseekAccessible } from './deepseekParser.js';
+import { isAntigravityAccessible } from './antigravityParser.js';
 
 const CLAUDE_PROJECTS_DIR = join(homedir(), '.claude', 'projects');
 
@@ -34,6 +35,7 @@ export interface AvailableAgents {
   opencode: boolean;
   pi: boolean;
   deepseek: boolean;
+  antigravity: boolean;
 }
 
 export function detectAvailableAgents(): AvailableAgents {
@@ -44,5 +46,6 @@ export function detectAvailableAgents(): AvailableAgents {
     opencode: isOpencodeAvailable(),
     pi: isPiAccessible(),
     deepseek: isDeepseekAccessible(),
+    antigravity: isAntigravityAccessible(),
   };
 }

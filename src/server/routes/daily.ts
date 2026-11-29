@@ -7,6 +7,7 @@ import { getDailyResponse as getOpencodeDailyResponse } from '../opencodeParser.
 import { getDailyResponse as getClaudeDailyResponse } from '../claudeJsonlParser.js';
 import { getDailyResponse as getPiDailyResponse } from '../piParser.js';
 import { getDailyResponse as getDeepseekDailyResponse } from '../deepseekParser.js';
+import { getDailyResponse as getAntigravityDailyResponse } from '../antigravityParser.js';
 
 export async function getDaily(req: Request, res: Response): Promise<void> {
   const agent = req.query.agent as string || 'claude';
@@ -29,7 +30,7 @@ export async function getDaily(req: Request, res: Response): Promise<void> {
       }
     }
 
-    const data = await fetchDailyData(agent);
+    const data = await fetchDailyData(agent, force);
     cache.set(cacheKey, data);
     res.json(data);
   } catch (error) {
@@ -42,13 +43,15 @@ export async function getDaily(req: Request, res: Response): Promise<void> {
   }
 }
 
-async function fetchDailyData(agent: string) {
+async function fetchDailyData(agent: string, force = false) {
   if (agent === 'codex') {
     return getCodexDailyResponse();
   } else if (agent === 'openclaw') {
     return validateDaily(getOpenClawDailyResponse());
   } else if (agent === 'opencode') {
     return validateDaily(getOpencodeDailyResponse());
+  } else if (agent === 'antigravity') {
+    return validateDaily(getAntigravityDailyResponse({ force }));
   } else if (agent === 'deepseek') {
     return validateDaily(getDeepseekDailyResponse());
   } else if (agent === 'pi') {

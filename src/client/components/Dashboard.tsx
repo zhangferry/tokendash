@@ -32,7 +32,7 @@ const TIME_RANGES = [
   { key: 'all', label: 'ALL', days: 0 },
 ] as const;
 
-type AgentId = 'all' | 'claude' | 'codex' | 'openclaw' | 'opencode' | 'pi' | 'deepseek';
+type AgentId = 'all' | 'claude' | 'codex' | 'openclaw' | 'opencode' | 'pi' | 'deepseek' | 'antigravity';
 
 function breakdownPricing(model: ModelBreakdown) {
   return getPricing(model.modelName) ?? (model.costAvailable === true && model.modelName === 'deepseek-flash' ? getPricing('deepseek-v4.1-flash') : undefined);
@@ -193,7 +193,7 @@ export function Dashboard() {
   const [agentsLoading, setAgentsLoading] = useState(true);
 
   const [agent, setAgent] = useLocalStorageState<AgentId>('dashboard_agent', 'claude');
-  const hasNoAnalytics = agent === 'codex';
+  const hasNoAnalytics = agent === 'codex' || agent === 'antigravity';
 
   const [timeRange, setTimeRange] = useLocalStorageState<TimeRangeKey>('dashboard_timeRange', '30d');
   const [project, setProject] = useLocalStorageState('dashboard_project', '');
@@ -266,7 +266,8 @@ export function Dashboard() {
   const lastUpdatedStr = dailyData.lastUpdated
     ? dailyData.lastUpdated.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     : null;
-  const [metric, setMetric] = useLocalStorageState<MetricMode>('dashboard_metric', 'tokens');
+  const [selectedMetric, setMetric] = useLocalStorageState<MetricMode>('dashboard_metric', 'tokens');
+  const metric = agent === 'antigravity' && selectedMetric === 'sessions' ? 'tokens' : selectedMetric;
   const { formatCost, currency, setCurrency, exchangeRate } = useCurrency();
 
   const handleAgentChange = (a: AgentId) => {
@@ -550,6 +551,11 @@ export function Dashboard() {
       activeColor: 'text-amber-600',
       icon: <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" /></svg>,
     },
+    antigravity: {
+      label: 'Antigravity',
+      activeColor: 'text-sky-600',
+      icon: <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 3L4 20m8-17l8 17M8 13h8" /></svg>,
+    },
     deepseek: {
       label: 'DeepSeek Harness',
       activeColor: 'text-blue-600',
@@ -751,7 +757,7 @@ export function Dashboard() {
             <div className="flex flex-col gap-2">
               <span className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider">Metric</span>
               <div className="flex items-center gap-1.5">
-                <FilterTab options={[{ key: 'tokens', label: 'Tokens' }, { key: 'usd', label: 'Cost' }, { key: 'sessions', label: 'Sessions' }]} value={metric} onChange={v => setMetric(v as MetricMode)} />
+                <FilterTab options={[{ key: 'tokens', label: 'Tokens' }, { key: 'usd', label: 'Cost' }, ...(agent === 'antigravity' ? [] : [{ key: 'sessions', label: 'Sessions' }])]} value={metric} onChange={v => setMetric(v as MetricMode)} />
                 {!isTokens && modelAgg.length > 0 && (
                   <div className="relative">
                     <button

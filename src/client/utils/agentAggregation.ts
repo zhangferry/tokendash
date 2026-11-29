@@ -3,7 +3,7 @@ import { normalizePricingModel } from '../../shared/modelPricing.js';
 import { projectName } from '../../shared/projectNames.js';
 import { modelBreakdownTokens, modelTokenMode } from './modelAggregation.js';
 
-export const AGENT_LABELS: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', openclaw: 'OpenClaw', opencode: 'OpenCode', pi: 'Pi', deepseek: 'DeepSeek Harness' };
+export const AGENT_LABELS: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', openclaw: 'OpenClaw', opencode: 'OpenCode', pi: 'Pi', deepseek: 'DeepSeek Harness', antigravity: 'Antigravity' };
 
 export function mergeProjects(responses: ProjectsResponse[]): ProjectsResponse {
   const projects: Record<string, DailyEntry[]> = {};

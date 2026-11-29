@@ -108,6 +108,7 @@ function getAgents(_req: Request, res: Response): void {
     if (agents.opencode) available.push('opencode');
     if (agents.pi) available.push('pi');
     if (agents.deepseek) available.push('deepseek');
+    if (agents.antigravity) available.push('antigravity');
     res.json({ available, default: available[0] || null });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';

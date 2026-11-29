@@ -25,7 +25,7 @@
 AI coding tools make it easy to consume millions of tokens without a clear picture of where they went. TokenDash turns local session data into an at-a-glance view of today's activity and a deeper history of your usage.
 
 - **Glanceable by design** — see today's tokens, estimated cost, cache rate, model mix, and quota status without leaving the menu bar or system tray.
-- **One view across tools** — bring Claude Code, Codex, OpenClaw, OpenCode, Pi, and DeepSeek Harness usage into the same product.
+- **One view across tools** — bring Claude Code, Codex, OpenClaw, OpenCode, Pi, DeepSeek Harness, and Antigravity usage into the same product.
 - **Local-first** — usage history is parsed directly from files already stored on your machine.
 - **Useful beyond totals** — understand hourly activity, model and project distribution, cache efficiency, code changes, and tool calls.
 - **No companion analytics service** — the dashboard runs on your computer and does not require an account.
@@ -62,7 +62,7 @@ A native tray app for Ubuntu 22.04 or later (amd64) ships as a `.deb` and an App
 
 3. Launch **TokenDash**. It starts the same local dashboard automatically and shows today's token total in the system tray.
 
-The tray uses the AppIndicator API, so GNOME needs the **ubuntu-appindicators** extension (preinstalled on Ubuntu). Because AppIndicator does not deliver icon-click events, open the popover panel from the tray menu (right-click the icon, then **Open Panel**). The app bundles the dashboard server but not Node.js: install Node.js 20.10 or later (system package, nvm, fnm, or asdf) so the tray can run it. The app skips incompatible system runtimes when looking for Node.js. With Node.js 20, also install the `sqlite3` command (`sudo apt install sqlite3`) to read OpenCode data; recent Node.js 22 and Node.js 24 use their built-in SQLite support.
+The tray uses the AppIndicator API, so GNOME needs the **ubuntu-appindicators** extension (preinstalled on Ubuntu). Because AppIndicator does not deliver icon-click events, open the popover panel from the tray menu (right-click the icon, then **Open Panel**). The app bundles the dashboard server but not Node.js: install Node.js 20.10 or later (system package, nvm, fnm, or asdf) so the tray can run it. The app skips incompatible system runtimes when looking for Node.js. With Node.js 20, also install the `sqlite3` command (`sudo apt install sqlite3`) to read OpenCode or Antigravity databases; recent Node.js 22 and Node.js 24 use their built-in SQLite support.
 
 The popover panel mirrors the macOS menu bar app: today's tokens, cost, and cache rate; an hourly activity chart with 1D/3H/15M ranges; model and token-type usage; the seven-day trend; and coding-plan quota status. The panel is borderless and frameless — drag it by its header to move it, and it stays open until you dismiss it from the tray menu or press Escape. Panel settings (launch at login, background refresh interval, appearance, low-quota alerts, and API credentials) live under the panel's **Settings** entry and are shared with the tray process.
 
@@ -70,7 +70,7 @@ The popover panel mirrors the macOS menu bar app: today's tokens, cost, and cach
 
 Download `TokenDash-<version>-windows-x64-setup.exe` from the [latest release](https://github.com/zhangferry/tokendash/releases/latest) and run the per-user installer on Windows 10/11 x64. Install Node.js 20.10 or later first; Node.js 22/24 is recommended, and the installer provisions Microsoft WebView2 if it is missing. The installer is currently unsigned, so Windows may show a publisher/SmartScreen warning.
 
-Open TokenDash from the Start menu. The system tray provides the usage panel, dashboard, settings and quit action; Windows uses a compact tray icon with token totals in its tooltip/menu. Settings and data live in `%USERPROFILE%\.tokendash`. Launch at login is per user and is removed during uninstall. With Node.js 20, reading OpenCode data additionally requires `sqlite3` on PATH; other agents do not need it.
+Open TokenDash from the Start menu. The system tray provides the usage panel, dashboard, settings and quit action; Windows uses a compact tray icon with token totals in its tooltip/menu. Settings and data live in `%USERPROFILE%\.tokendash`. Launch at login is per user and is removed during uninstall. With Node.js 20, reading OpenCode or Antigravity databases additionally requires `sqlite3` on PATH.
 
 ### Run the Web Dashboard
 
@@ -80,7 +80,7 @@ On macOS, Linux, or Windows, run the local web dashboard with Node.js 20.10 or l
 npx @zhangferry-dev/tokendash
 ```
 
-TokenDash opens `http://localhost:3456` automatically. No global installation is required. On runtimes without built-in SQLite support (including Node.js 20), install the `sqlite3` command to read OpenCode data; other agents do not require it.
+TokenDash opens `http://localhost:3456` automatically. No global installation is required. On runtimes without built-in SQLite support (including Node.js 20), install the `sqlite3` command to read OpenCode or Antigravity databases.
 
 ## What You Get
 
@@ -127,6 +127,25 @@ Open the full dashboard when you want to investigate a spike or understand longe
 | OpenCode | `~/.local/share/opencode/opencode.db` | Yes | — |
 | Pi | `~/.pi/agent/sessions/` | Yes | Yes |
 | DeepSeek Harness | `~/.dsh/sessions/` (or `$DSH_HOME/sessions/`) | Yes | Tools and supported edits |
+| Antigravity | `~/.gemini/antigravity/`, `antigravity-ide/`, `antigravity-cli/` | SQLite / JSONL | — |
+
+Antigravity reads recorded token usage from local conversation databases and
+transcripts, including input, output, and cache tokens. Output already includes
+thinking tokens. Duplicate transcripts and migrated conversation copies are
+counted once. Antigravity usage is included in **All Agents**; session and tool
+analytics are not available for this source yet. Model costs follow TokenDash's
+reference pricing and fallback estimates, rather than Antigravity subscription
+charges.
+
+Older `.pb` conversations cannot currently be read offline. They produce an
+incomplete-data notice while readable conversations remain available; missing
+history is not estimated from message text. Antigravity does not need to be
+running to read its newer SQLite and JSONL files.
+
+For a custom Antigravity data location, set `TOKENDASH_ANTIGRAVITY_DIRS` to a JSON
+array of application data directories (each containing `conversations/` or
+`brain/`). This replaces automatic directory discovery. Backup directories are
+excluded from default discovery.
 
 TokenDash only shows tools it detects on the current machine.
 

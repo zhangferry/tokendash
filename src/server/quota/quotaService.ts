@@ -89,7 +89,7 @@ export class QuotaService {
       if (!adapter) return Promise.resolve(null);
       const generation = (this.fetchGeneration.get(provider) ?? 0) + 1;
       this.fetchGeneration.set(provider, generation);
-      this.cache.clear(provider);
+      this.cache.invalidateFresh(provider);
       return this.startFetch(adapter, generation);
     }));
     const byId = new Map<QuotaProviderId, QuotaSnapshot>();

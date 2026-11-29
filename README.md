@@ -173,11 +173,18 @@ The macOS and Ubuntu apps can also display the current limits reported by:
 
 - Claude Code
 - OpenAI Codex
+- Antigravity (Gemini and Claude/GPT five-hour and weekly limits)
 - GLM Coding Plan
 - MiniMax Coding Plan
 - Kimi Code
 
-Claude Code and Codex reuse their existing local authentication. Credentials entered for other providers are stored in `~/.tokendash/credentials.json` with owner-only file permissions.
+Claude Code and Codex reuse their existing local authentication. Antigravity uses
+the signed-in `agy` CLI's read-only `/usage` command; no separate key is needed.
+TokenDash finds the standard `~/.gemini/bin/agy` installation even when a
+menu-bar launch has a limited PATH. `ANTIGRAVITY_CLI_PATH` can select a custom
+CLI executable. If the CLI is unavailable or signed out, the Antigravity card
+shows an actionable status; failed refreshes retain previously fetched limits.
+Credentials entered for other providers are stored in `~/.tokendash/credentials.json` with owner-only file permissions.
 
 ## Privacy
 

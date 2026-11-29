@@ -52,3 +52,39 @@
 - 有模型执行记录但缺少 usage 的会话保留“不完整”诊断，不通过文字长度估算，也不宣称与账户账单一致。
 - Last-good 解析缓存仅在当前服务进程内有效；重启后重新从可读源文件构建。
 - 费用遵循 TokenDash 原有参考价及 fallback 规则，不代表 Antigravity 订阅扣费。未知价目保留 `costAvailable=false`。
+
+## 后续补齐：Coding Plan 与本机实际运行包
+
+用户反馈菜单栏 Coding Plan 和 Web Agents 都不可见后，直接查询本机
+`http://127.0.0.1:3456/api/agents` 与 `/api/quota`，两者均未包含 Antigravity。
+原因有两项：此前没有额度适配器；用户运行的 `/Applications/TokenDash.app`
+仍打包了 2026-11-12 的旧 daemon，仓库源码及 dist 更新没有更新该安装包。
+新旧 package semver 同为 1.11.2，仅按版本号检查无法区分本地开发构建。
+
+补齐内容：
+
+- 使用已登录官方 CLI 的只读 `/usage` JSON 命令读取真实额度，详见
+  [额度调研](2026-11-29-antigravity-quota.md)。不读取 OAuth、Keychain 或 CSRF；
+  额度与历史 token 统计继续使用各自的实际来源。
+- 增加 quota provider、schema、adapter 注册；Gemini 和 Claude/GPT 分别保留
+  Weekly / 5-Hour 四个窗口。保留真实 remaining fraction，过滤 epoch 重置占位值。
+- Swift 菜单栏与跨平台 popover 按模型组显示窗口名称，避免两组 5h / Wk 混淆。
+- 修复强制刷新清空 last-good 的既有问题：仅使 fresh 缓存失效，查询失败时仍保留
+  上次成功额度。没有 CLI 或未登录时显示明确状态，不静默隐藏已经发现的来源。
+
+实际交付验证：
+
+1. 重新构建前端、服务端和 Swift release，重新生成并验证 App 代码签名。
+2. 停止已核验的旧 TokenDash App 和 daemon，将旧安装包保留到系统临时目录备份，
+   替换 `/Applications/TokenDash.app` 并重新启动。未发布 npm/GitHub Release。
+3. 对同一 `3456` 地址重跑原先失败的断言：Agents 包含 `antigravity`，quota 包含
+   状态为 ok 的 Antigravity provider，四个窗口的周期为 300 / 10080 分钟。
+4. 实际浏览器界面确认来源菜单包含 Antigravity，切换后显示 token 趋势和统计；
+   同一已安装服务提供的 `/menubar.html` 显示 Antigravity、Gemini Models、
+   Claude and GPT models 及四个额度窗口。原生 App 已重启，SwiftUI release 编译
+   与测试通过；原生菜单栏的辅助功能接口读取超时，因此没有把 Web 预览冒充原生截图。
+
+补齐后的完整验证：`npm run typecheck`、339 项单测、57 项 E2E、55 项 Swift 测试、
+生产构建、Swift release 构建、App 打包及签名校验、`git diff --check` 均通过。
+新增 15 项 quota 测试与 1 项 Coding Plan E2E，独立审查通过。上文的 324 / 56
+为此前 token-only 里程碑的验证记录。

@@ -38,7 +38,7 @@ export const QuotaProviderStatusSchema = z.object({
 });
 
 export const QuotaSnapshotSchema = z.object({
-  provider: z.enum(['codex', 'claude', 'glm', 'minimax', 'kimi']),
+  provider: z.enum(['codex', 'claude', 'glm', 'minimax', 'kimi', 'antigravity']),
   displayName: z.string(),
   planName: z.string().optional(),
   fetchedAt: z.string(),

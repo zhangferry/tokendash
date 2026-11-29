@@ -8,11 +8,11 @@
  * Mirrored on the Swift side by TokenDashSwift/Sources/TokenDash/Models/APIModels.swift.
  */
 
-export type QuotaProviderId = 'codex' | 'claude' | 'glm' | 'minimax' | 'kimi';
+export type QuotaProviderId = 'codex' | 'claude' | 'glm' | 'minimax' | 'kimi' | 'antigravity';
 
 /** A normalized snapshot of one provider's current quota state. */
 export interface QuotaSnapshot {
-  /** Stable provider id, e.g. "codex" | "claude" | "glm" | "minimax" | "kimi". */
+  /** Stable provider id, e.g. "codex" | "claude" | "antigravity". */
   provider: QuotaProviderId;
   /** Human-facing name, e.g. "OpenAI Codex". */
   displayName: string;

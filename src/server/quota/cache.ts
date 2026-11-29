@@ -36,6 +36,12 @@ export class QuotaCache {
     });
   }
 
+  /** Force a new fetch while retaining the last successful value for fallback. */
+  invalidateFresh(provider: string): void {
+    const entry = this.store.get(provider);
+    if (entry) entry.expiresAt = Date.now() - 1;
+  }
+
   clear(provider?: string): void {
     if (provider) this.store.delete(provider);
     else this.store.clear();

@@ -411,6 +411,17 @@ body {
   gap: 10px;
 }
 
+.quota-window-group + .quota-window-group {
+  margin-top: 8px;
+}
+
+.quota-model-name {
+  margin-bottom: 4px;
+  color: var(--secondary);
+  font-size: 9px;
+  font-weight: 500;
+}
+
 .quota-chip {
   flex: 1;
   min-width: 0;

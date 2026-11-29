@@ -62,10 +62,23 @@ struct CodingPlanSection: View {
                 // Window chips split the card width evenly. MCP/tool-call limits
                 // are dropped (not a general capability, low value).
                 let shown = quota.windows.filter { !isMCPWindow($0) }
-                HStack(alignment: .top, spacing: 10) {
-                    ForEach(shown) { window in
-                        windowChip(window)
+                if quota.provider == "antigravity" {
+                    let names = shown.reduce(into: [String]()) { names, window in
+                        let name = window.modelName ?? "Models"
+                        if !names.contains(name) { names.append(name) }
                     }
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(names, id: \.self) { name in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(name)
+                                    .font(.system(size: 9, weight: .medium))
+                                    .foregroundStyle(Color.secondaryLabel)
+                                windowChips(shown.filter { ($0.modelName ?? "Models") == name })
+                            }
+                        }
+                    }
+                } else {
+                    windowChips(shown)
                 }
             } else if quota.status.state != "ok" {
                 statusMessage(quota.status)
@@ -79,6 +92,14 @@ struct CodingPlanSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.barTrackColor.opacity(1.5))
         .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func windowChips(_ windows: [QuotaWindow]) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            ForEach(windows) { window in
+                windowChip(window)
+            }
+        }
     }
 
     /// One compact chip: short tag + percent, mini progress bar, reset countdown.

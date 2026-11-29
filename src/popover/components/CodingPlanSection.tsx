@@ -82,6 +82,13 @@ export function CodingPlanSection({ quotas }: CodingPlanSectionProps) {
         <div className="quota-list">
           {quotas.map((quota) => {
             const windows = quota.windows.filter((window) => !isMcpWindow(window));
+            const groups = quota.provider === 'antigravity'
+              ? [...windows.reduce((groups, window) => {
+                const name = window.modelName ?? 'Models';
+                groups.set(name, [...(groups.get(name) ?? []), window]);
+                return groups;
+              }, new Map<string, QuotaWindow[]>())]
+              : [['', windows] as const];
             return (
               <div className="quota-card" key={quota.provider}>
                 <div className="quota-title">
@@ -91,10 +98,13 @@ export function CodingPlanSection({ quotas }: CodingPlanSectionProps) {
                 </div>
 
                 {quota.status.state === 'ok' && windows.length > 0 ? (
-                  <div className="quota-chips">
-                    {windows.map((window) => (
-                      <WindowChip key={window.id} window={window} />
-                    ))}
+                  <div>
+                    {groups.map(([name, group]) => <div className="quota-window-group" key={name}>
+                      {name && <div className="quota-model-name">{name}</div>}
+                      <div className="quota-chips">
+                        {group.map(window => <WindowChip key={window.id} window={window} />)}
+                      </div>
+                    </div>)}
                   </div>
                 ) : quota.status.state !== 'ok' ? (
                   <div className="quota-status">

@@ -13,6 +13,7 @@ import { claudeAdapter } from './adapters/claude.js';
 import { glmAdapter } from './adapters/glm.js';
 import { minimaxAdapter } from './adapters/minimax.js';
 import { kimiAdapter } from './adapters/kimi.js';
+import { antigravityAdapter } from './adapters/antigravity.js';
 
 export type {
   QuotaCredentialInput,
@@ -30,6 +31,7 @@ registry.register(codexAdapter);
 registry.register(glmAdapter);
 registry.register(minimaxAdapter);
 registry.register(kimiAdapter);
+registry.register(antigravityAdapter);
 
 export const quotaCache = new QuotaCache();
 export const quotaService = new QuotaService(registry, quotaCache);

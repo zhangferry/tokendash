@@ -58,7 +58,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); databases.clear(); r
 describe('Antigravity usage accounting', () => {
   it('counts disjoint input/cache/output buckets and never adds thinking twice', () => {
     db('one', [generation(1), step(1)]);
-    expect(getDailyResponse().totals).toMatchObject({ inputTokens: 100, outputTokens: 36, cacheCreationTokens: 10, cacheReadTokens: 200, totalTokens: 346, estimatedTokens: 0, costAvailable: false });
+    expect(getDailyResponse().totals).toMatchObject({ inputTokens: 100, outputTokens: 36, cacheCreationTokens: 10, cacheReadTokens: 200, totalTokens: 346, estimatedTokens: 0, costAvailable: true });
   });
   it('removes one primary retry mirror and preserves distinct retries and equal-valued calls', () => {
     db('one', [generation(1, usage(), { retries: [usage(), usage(100, 36, 'retry')] }), generation(2, usage(100, 36, 'response-2'))]);

@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BlockGranularity } from './claudeJsonlParser.js';
 import type { BlocksResponse, DailyEntry, DailyResponse, ModelBreakdown, ProjectsResponse, SourceDiagnostics, SourceError } from '../shared/types.js';
-import { modelCost, modelCostWithFallback } from '../shared/modelPricing.js';
+import { isPriceable, modelCostWithFallback } from '../shared/modelPricing.js';
 import { openSqliteReader } from './sqliteReader.js';
 import { antigravityFingerprint, scanAntigravitySources, type AntigravitySource } from './antigravityDataSources.js';
 import { parseAntigravityMetadata, usageSignature, type AntigravityUsage } from './antigravityProto.js';
@@ -234,7 +234,8 @@ function empty(): Acc { return { inputTokens: 0, outputTokens: 0, cacheReadToken
 function price(events: UsageEvent[]): PricedEvent[] {
   return events.map(event => ({ ...event,
     cost: modelCostWithFallback(event.model, event.inputTokens, event.outputTokens, event.cacheReadTokens, event.cacheWriteTokens, event.timestamp),
-    costAvailable: modelCost(event.model, event.inputTokens, event.outputTokens, event.cacheReadTokens, event.cacheWriteTokens, event.timestamp) !== undefined,
+    // 未识别模型按 gpt-6.1-sol 兜底计价，费用始终可用。
+    costAvailable: isPriceable(event.model),
   }));
 }
 function add(acc: Acc, event: PricedEvent): void {

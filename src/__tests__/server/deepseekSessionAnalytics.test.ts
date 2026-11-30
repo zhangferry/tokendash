@@ -159,12 +159,14 @@ describe('DeepSeek V4 session indexing', () => {
   it('keeps unknown cost metadata through detail, filtering and All summary', () => {
     log('unknown-price', [event(1, 'user/message', { role: 'user', content: 'Unknown model request' }), assistant(2, usage(7, 1), 'unpriced-experiment')]);
     const detail = schemas.validateSessionDetail(analytics.getSessionDetail('deepseek', 'unknown-price'));
-    expect(detail.session.costAvailable).toBe(false);
-    expect(detail.events.find(row => row.type === 'llm_call')?.usage?.costAvailable).toBe(false);
+    // Unlisted models are priced at the gpt-6.1-sol fallback; cost is never flagged unavailable.
+    expect(detail.session.costAvailable).not.toBe(false);
+    expect(detail.events.find(row => row.type === 'llm_call')?.usage?.costAvailable).not.toBe(false);
     const result = schemas.validateSessionAnalytics(analytics.getSessionAnalytics('all', { range: 'today' }));
-    expect(result.summary).toMatchObject({ totalTokens: 8, costAvailable: false });
+    expect(result.summary.totalTokens).toBe(8);
+    expect(result.summary.costAvailable).not.toBe(false);
     expect(result.summary.totalCost).toBeGreaterThan(0); // 兜底价目估算
-    expect(result.sessions[0].costAvailable).toBe(false);
+    expect(result.sessions[0].costAvailable).not.toBe(false);
   });
 
   it('retains missing-usage attempts and failed tools without inventing usage or successful edits', () => {

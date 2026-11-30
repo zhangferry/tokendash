@@ -68,8 +68,8 @@ describe('DeepSeek Harness HTTP integration', () => {
     for (const endpoint of ['daily', 'monthly', 'session']) {
       const response = await get(`/${endpoint}?agent=deepseek&refresh=1`);
       expect(response.totals.totalTokens).toBe(64);
-      // This model has no cache-write price; token totals remain exact.
-      expect(response.totals.costAvailable).toBe(false);
+      // Unlisted models use the gpt-6.1-sol fallback, so a cost figure is always available.
+      expect(response.totals.costAvailable).toBe(true);
     }
     const projects = await get('/projects?agent=deepseek&refresh=1');
     expect(Object.keys(projects.projects)).toHaveLength(1);

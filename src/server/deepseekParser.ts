@@ -2,7 +2,7 @@ import './appSettings.js';
 import { statSync } from 'node:fs';
 import type { BlockGranularity } from './claudeJsonlParser.js';
 import type { DailyEntry, DailyResponse, ProjectsResponse, BlocksResponse, ModelBreakdown } from '../shared/types.js';
-import { modelCost, modelCostWithFallback } from '../shared/modelPricing.js';
+import { isPriceable, modelCostWithFallback } from '../shared/modelPricing.js';
 import { buildUsageFileIndex } from './usageFileIndex.js';
 import { readDeepseekSessionLog, scanDeepseekSessions, getDeepseekSessionsDir, type DeepseekSessionLog, type DeepseekEvent } from './deepseekSessionLog.js';
 
@@ -139,9 +139,8 @@ function priceSession(session: UnpricedSession): DeepseekSession {
     ...session,
     tokenEvents: session.tokenEvents.map(event => {
       const cost = deepseekModelCost(event.provider, event.model, event, event.timestamp);
-      // 兜底计价下 cost 恒有值；costAvailable 标记是否使用真实价目（未走兜底、且价目字段完整）。
-      const exact = modelCost(event.model, event.inputTokens, event.outputTokens, event.cacheReadTokens, event.cacheWriteTokens, event.timestamp);
-      return { ...event, cost, costAvailable: exact !== undefined };
+      // 未识别模型按 gpt-6.1-sol 兜底计价，费用始终可用。
+      return { ...event, cost, costAvailable: isPriceable(event.model) };
     }),
   };
 }

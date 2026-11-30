@@ -76,7 +76,7 @@ describe('Antigravity HTTP integration', () => {
       const response = await get(`/${endpoint}?agent=antigravity&refresh=1`);
       expect(response.totals).toMatchObject({
         inputTokens: 100, outputTokens: 36, cacheReadTokens: 20, cacheCreationTokens: 4,
-        totalTokens: 160, estimatedTokens: 0, costAvailable: false,
+        totalTokens: 160, estimatedTokens: 0, costAvailable: true,
       });
     }
     const { projects } = await get('/projects?agent=antigravity&refresh=1');

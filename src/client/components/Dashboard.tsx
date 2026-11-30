@@ -14,7 +14,7 @@ import { useCurrency } from '../hooks/useCurrency.js';
 import { cacheHitRate as calculateCacheHitRate } from '../utils/cacheCalculations.js';
 import { modelTokenMode, modelBreakdownTokens } from '../utils/modelAggregation.js';
 
-import { getPricing, GO_PRICING_SOURCE } from '../../shared/modelPricing.js';
+import { FALLBACK_PRICING_MODEL, getPricing, GO_PRICING_SOURCE } from '../../shared/modelPricing.js';
 import { shortModelName } from '../utils/modelNames.js';
 import { AnalyticsSection } from './AnalyticsSection.js';
 import { CodexDataSourcesSettings } from './CodexDataSourcesSettings.js';
@@ -35,7 +35,7 @@ const TIME_RANGES = [
 type AgentId = 'all' | 'claude' | 'codex' | 'openclaw' | 'opencode' | 'pi' | 'deepseek' | 'antigravity';
 
 function breakdownPricing(model: ModelBreakdown) {
-  return getPricing(model.modelName) ?? (model.costAvailable === true && model.modelName === 'deepseek-flash' ? getPricing('deepseek-v4.1-flash') : undefined);
+  return getPricing(model.modelName) ?? (model.modelName === 'deepseek-flash' ? getPricing('deepseek-v4.1-flash') : undefined);
 }
 
 type TimeRangeKey = typeof TIME_RANGES[number]['key'];
@@ -397,6 +397,8 @@ export function Dashboard() {
   const sourceErrors = [...(dailyData.data?.sourceErrors ?? []), ...(projectsData.data?.sourceErrors ?? []), ...(blocksData.data?.sourceErrors ?? []), ...(analyticsData.data?.sourceErrors ?? [])].filter((error, index, all) => all.findIndex(other => other.agent === error.agent && other.message === error.message) === index);
   // Coverage notes are known history gaps, not read failures: keep them visible without flagging totals as broken.
   const coverageNotes = [...new Set([dailyData.data, projectsData.data, blocksData.data].flatMap(response => response?.coverageNotes ?? []))];
+  // Models without a list price are still priced (gpt-6.1-sol fallback); surface which ones so the estimate is transparent.
+  const fallbackPricedModels = [...new Set(filteredDaily.flatMap(day => day.modelBreakdowns.filter(model => !getPricing(model.modelName) && model.modelName !== 'deepseek-flash').map(model => model.modelName)))].sort();
   const costsIncomplete = !totals.costAvailable || sourceErrors.length > 0 || filterByTime(blocksData.data?.blocks ?? [], timeRange).some(block => block.costAvailable === false);
   const formatDisplayedCost = (value: number, available = !costsIncomplete) => formatCost(value) + (available ? '' : ' (partial estimate)');
 
@@ -815,7 +817,7 @@ export function Dashboard() {
       {sourceErrors.length > 0 && <p role="status" className="mb-4 text-xs text-amber-700">Some sources could not be read. Totals are incomplete: {sourceErrors.map(error => `${AGENT_LABELS[error.agent] || error.agent}: ${error.message}`).join('; ')}</p>}
       {coverageNotes.length > 0 && <p role="note" className="mb-4 text-xs text-stone-500">Coverage notes: {coverageNotes.join(' ')}</p>}
       <p className="mb-4 text-xs text-stone-500">Costs are estimated by model name, regardless of provider. Go models use Go rates; other configured models use reference rates. These are not subscription charges. Cache savings use base rates.</p>
-      {filteredDaily.some(day => day.modelBreakdowns.some(model => model.costAvailable === false || (model.costAvailable === undefined && !getPricing(model.modelName)))) && <p role="status" className="mb-4 text-xs text-amber-700">Some model prices are unavailable. Recorded session costs are retained; other unpriced usage is excluded. Totals may be incomplete.</p>}
+      {fallbackPricedModels.length > 0 && <p role="note" className="mb-4 text-xs text-stone-500">Estimated at the {FALLBACK_PRICING_MODEL} fallback rate (no list price): {fallbackPricedModels.join(', ')}</p>}
       {metric === 'sessions' ? (
         <SessionAnalyticsSection key={agent + ":" + project + ":" + timeRange} agent={agent} project={project} range={timeRange} refreshVersion={sessionRefreshVersion} />
       ) : <>

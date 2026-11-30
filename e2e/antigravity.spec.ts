@@ -23,7 +23,10 @@ test('Antigravity exposes token filters and hides unsupported session and tool a
   const totalCard = page.locator('div:has(> span:text-is("Total tokens"))').first();
   await expect(totalCard.locator('span').nth(1)).toHaveText(formatTokens(expected));
   await page.getByRole('button', { name: 'Cost', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: /model prices are unavailable/i })).toBeVisible();
+  // Every model has a price (list or gpt-6.1-sol fallback), so cost is always a figure — never a "partial estimate" warning.
+  await expect(page.getByRole('status').filter({ hasText: /model prices are unavailable|Totals are incomplete/i })).toHaveCount(0);
+  await expect(page.getByText(/partial estimate/i)).toHaveCount(0);
+  await expect(page.locator('div:has(> span:text-is("Total cost"))').first().locator('span').nth(1)).toHaveText(/^\$[\d.,]+/);
 });
 
 test('All Agents includes Antigravity token usage', async ({ page }) => {

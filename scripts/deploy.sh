@@ -78,7 +78,16 @@ NODE
 gh run watch "$CI_RUN_ID" --repo "$REPO" --interval 30 --compact --exit-status
 for platform in linux windows; do
     rm -rf "release/ci-$platform"
-    gh run download "$CI_RUN_ID" --repo "$REPO" --name "tokendash-$platform" --dir "release/ci-$platform"
+    # Large artifacts (the Linux bundle is ~100 MB) intermittently drop mid-stream through
+    # proxies; retry with backoff instead of failing the whole release on one EOF.
+    attempt=1
+    until GH_HTTP_TIMEOUT=600 gh run download "$CI_RUN_ID" --repo "$REPO" --name "tokendash-$platform" --dir "release/ci-$platform"; do
+        [ "$attempt" -lt 6 ] || fail "Downloading tokendash-$platform failed after $attempt attempts"
+        echo "   tokendash-$platform download failed (attempt $attempt); retrying in $((attempt * 10))s..." >&2
+        rm -rf "release/ci-$platform"
+        sleep $((attempt * 10))
+        attempt=$((attempt + 1))
+    done
 done
 
 step "Verifying and building the local macOS release"

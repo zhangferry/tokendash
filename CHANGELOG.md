@@ -1,5 +1,11 @@
 # Changelog
 
+### v1.12.0
+- **Antigravity token statistics** — read Antigravity SQLite databases and JSONL transcripts (Gemini CLI, IDE, CLI and T3 Code per-account histories) for token, model, project and time statistics, with deduplication across migration copies, retries, thinking tokens and cache reads; include the source in All Agents and the desktop menu bar.
+- **Antigravity Coding Plan quotas** — show Gemini and Claude/GPT 5-hour and weekly windows (5h first) in the menu bar and the popover from the signed-in CLI's read-only usage command.
+- **Every model priced** — unlisted models are estimated at the public `gpt-6.1-sol` rate and costs are always shown as an amount instead of a "Partial estimate" label; the dashboard and desktop views no longer replace figures with explanatory copy.
+- **Refreshed list prices (November 2026)** — GPT-6/6.1/6.2 families with 272K long-context tiers, Claude Opus/Sonnet/Haiku 5.5, Gemini 4 Hydrogen/Neon/Carbon/Argon, GLM-5.4 and GLM-5.3-FlashX; reasoning-effort suffixes such as `-high` resolve to the base model price.
+- **Coverage gaps are not failures** — known history gaps (legacy `.pb` conversations, unmetered generations) are reported as `coverageNotes` instead of marking Antigravity unavailable in the desktop banner.
 ### v1.11.2
 - **Bare model id pricing fix** — custom provider route pools write bare model ids like `gpt6.1-sol`, `gpt5.6-sol`, `deepseek-flash`, `ark-deepseek-v4.1-flash-1017` and `gpt-6.1-sol-codex` into session logs; pricing lookup now tries ordered candidate keys (hyphen insertion, channel-suffix and variant-number/vendor-prefix stripping, and an explicit alias table), so these ids resolve to their real price entries across every agent source.
 - **Provider-independent aliases** — the `deepseek-flash` → `deepseek-v4.1-flash` alias now applies to any provider instead of only official DeepSeek routes, matching the model-name-based pricing semantics.

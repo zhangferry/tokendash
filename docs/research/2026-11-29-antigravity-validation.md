@@ -161,3 +161,18 @@ partial estimate。
 - 删除 SwiftUI 与 popover 的 "Account quota used (CLI) · not a token percentage" 提示行。
 - 测试：quota 单测按新顺序断言；Coding Plan E2E 断言每组 chip 标签为 `['5h','Wk']` 且不再
   出现提示文案。
+
+补充（2026-11-30 22:50）：Antigravity 卡片隐藏默认组 "Gemini Models" 标签，仅第二组
+（Claude and GPT models）显示名称；E2E 夹具 modelName 对齐为适配器真实输出。
+
+## 会员类型（Plus / Pro / Ultra）：当前无法只读获取
+
+- `agy -p /usage` 与 `agy -p /credits` 的结构化输出均无 plan/tier 字段（`/credits` 仅
+  `remaining_credits`、`upgrade_uri`）；CLI 无 whoami/status 子命令；本地状态文件无订阅信息。
+- 套餐名只存在于需要 OAuth 的后端接口：`cloudcode-pa.googleapis.com/v1internal:loadCodeAssist`
+  （`ideType: ANTIGRAVITY`）返回 tier；`GetUserStatus` 返回 `planStatus.planInfo.planName` /
+  `userTier.name`（CodexBar、vscode-antigravity-cockpit 均走此路）。读取它们需要使用 CLI 的
+  OAuth token，与现有 "不读取凭据" 的额度适配边界冲突，需用户确认后再实现。
+- 参考：[CLI commands](https://antigravity.google/docs/cli/reference)、
+  [Plans](https://antigravity.google/docs/plans?hl=zh-cn)、
+  [opencodex issue #6935](https://github.com/lidge-jun/opencodex/issues/6935)。

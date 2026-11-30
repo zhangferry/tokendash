@@ -87,6 +87,7 @@ export function normalizeAntigravityWindows(payload: unknown): QuotaWindow[] {
   for (const rawGroup of data.groups) {
     const group = object(rawGroup); const groupName = label(group?.name);
     if (!group || !groupName || !Array.isArray(group.buckets)) throw malformed();
+    const groupWindows: QuotaWindow[] = [];
     for (const rawBucket of group.buckets) {
       const bucket = object(rawBucket);
       const id = label(bucket?.id); const window = label(bucket?.window);
@@ -98,10 +99,13 @@ export function normalizeAntigravityWindows(payload: unknown): QuotaWindow[] {
       const windowLabel = window === 'weekly' ? 'Weekly' : window === '5h' ? '5-Hour' : label(bucket.name) ?? window;
       const resetMs = typeof bucket.reset_time === 'string' ? Date.parse(bucket.reset_time) : NaN;
       const resetsAt = Number.isFinite(resetMs) && resetMs > 0 ? new Date(resetMs).toISOString() : undefined;
-      windows.push(windowFromPercent(`antigravity_${id}`, `${groupName} · ${windowLabel}`, (1 - remaining) * 100, {
+      groupWindows.push(windowFromPercent(`antigravity_${id}`, `${groupName} · ${windowLabel}`, (1 - remaining) * 100, {
         durationMins, resetsAt, modelName: groupName,
       }));
     }
+    // The CLI lists weekly first; show the shorter 5-hour window first so chips read 5h → Wk.
+    groupWindows.sort((a, b) => (a.durationMins ?? Number.MAX_SAFE_INTEGER) - (b.durationMins ?? Number.MAX_SAFE_INTEGER));
+    windows.push(...groupWindows);
   }
   return windows;
 }

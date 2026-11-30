@@ -58,12 +58,6 @@ struct CodingPlanSection: View {
                 }
             }
 
-            if quota.provider == "antigravity" {
-                Text("Account quota used (CLI) · not a token percentage")
-                    .font(.system(size: 9))
-                    .foregroundStyle(Color.secondaryLabel)
-            }
-
             if quota.status.state == "ok" && !quota.windows.isEmpty {
                 // Window chips split the card width evenly. MCP/tool-call limits
                 // are dropped (not a general capability, low value).

@@ -151,3 +151,13 @@ partial estimate。
 
 未改动：Antigravity 全部模型未定价（`costAvailable=false`），因此菜单栏费用仍显示
 "Partial estimate"，这是既有约定，与来源可用性无关。
+
+## 调整：Antigravity 卡片窗口顺序与提示文案（2026-11-30）
+
+用户反馈菜单栏 Coding Plan 的 Antigravity 卡片 Week 与 5h 顺序反了，并要求去掉额度提示文案。
+
+- 适配器 `normalizeAntigravityWindows` 现在在每个模型组内按窗口时长升序排列，chip 顺序为
+  `5h → Wk`；组间顺序与数据不变。
+- 删除 SwiftUI 与 popover 的 "Account quota used (CLI) · not a token percentage" 提示行。
+- 测试：quota 单测按新顺序断言；Coding Plan E2E 断言每组 chip 标签为 `['5h','Wk']` 且不再
+  出现提示文案。

@@ -18,8 +18,8 @@ test('Coding Plan shows Antigravity model families and their independent quota w
   await page.goto('/menubar.html');
   const card = page.locator('.quota-card').filter({ hasText: 'Antigravity' });
   await expect(card).toBeVisible();
-  await expect(card).toContainText('Account quota used');
-  await expect(card).toContainText('not a token percentage');
+  await expect(card).not.toContainText('Account quota used');
+  await expect(card.locator('.quota-window-group .chip-tag')).toHaveText(['5h', 'Wk', '5h', 'Wk']);
   await expect(card.getByText('Gemini', { exact: true })).toHaveCount(1);
   await expect(card.getByText('Claude + GPT', { exact: true })).toHaveCount(1);
   await expect(card.locator('.chip-tag').filter({ hasText: /^5h$/ })).toHaveCount(2);

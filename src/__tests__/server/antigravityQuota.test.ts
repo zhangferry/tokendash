@@ -49,16 +49,17 @@ describe('Antigravity Coding Plan quota', () => {
   it('preserves independent model-group 5-hour and weekly quotas and converts remaining fractions', () => {
     const windows = normalizeAntigravityWindows(payload());
     expect(windows).toHaveLength(4);
-    expect(windows[0]).toMatchObject({ id: 'antigravity_gemini-weekly', usedPercent: 8.9, remainingPercent: 91.1, durationMins: 10080, modelName: 'Gemini Models', resetsAt: '2026-12-06T03:02:14.000Z' });
-    expect(windows[1]).toMatchObject({ usedPercent: 8.3, remainingPercent: 91.7, durationMins: 300 });
-    expect(windows[2]).toMatchObject({ usedPercent: 50, remainingPercent: 50, modelName: 'Claude and GPT models' });
-    expect(windows[3]).toMatchObject({ usedPercent: 0, remainingPercent: 100 });
-    expect(windows[3].resetsAt).toBeUndefined();
+    // CLI lists weekly first; the adapter surfaces the shorter 5-hour window first within each group.
+    expect(windows[0]).toMatchObject({ usedPercent: 8.3, remainingPercent: 91.7, durationMins: 300, modelName: 'Gemini Models' });
+    expect(windows[1]).toMatchObject({ id: 'antigravity_gemini-weekly', usedPercent: 8.9, remainingPercent: 91.1, durationMins: 10080, modelName: 'Gemini Models', resetsAt: '2026-12-06T03:02:14.000Z' });
+    expect(windows[2]).toMatchObject({ usedPercent: 0, remainingPercent: 100, modelName: 'Claude and GPT models' });
+    expect(windows[3]).toMatchObject({ usedPercent: 50, remainingPercent: 50, durationMins: 10080 });
+    expect(windows[2].resetsAt).toBeUndefined();
   });
 
   it('preserves exhausted quota and does not equate missing quotas with full allowance', () => {
     const value = payload(); value.command.data.groups[0].buckets[0].remaining_fraction = 0;
-    expect(normalizeAntigravityWindows(value)[0].usedPercent).toBe(100);
+    expect(normalizeAntigravityWindows(value).find(window => window.id === 'antigravity_gemini-weekly')?.usedPercent).toBe(100);
     delete (value.command.data.groups[0].buckets[0] as { remaining_fraction?: number }).remaining_fraction;
     expect(() => normalizeAntigravityWindows(value)).toThrow('malformed_response');
   });

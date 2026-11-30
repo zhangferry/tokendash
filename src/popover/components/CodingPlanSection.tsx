@@ -100,7 +100,8 @@ export function CodingPlanSection({ quotas }: CodingPlanSectionProps) {
                 {quota.status.state === 'ok' && windows.length > 0 ? (
                   <div>
                     {groups.map(([name, group]) => <div className="quota-window-group" key={name}>
-                      {name && <div className="quota-model-name">{name}</div>}
+                      {/* The Gemini group is Antigravity's own default; label only the alternative model family. */}
+                      {name && name !== 'Gemini Models' && <div className="quota-model-name">{name}</div>}
                       <div className="quota-chips">
                         {group.map(window => <WindowChip key={window.id} window={window} />)}
                       </div>

@@ -70,9 +70,12 @@ struct CodingPlanSection: View {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(names, id: \.self) { name in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(name)
-                                    .font(.system(size: 9, weight: .medium))
-                                    .foregroundStyle(Color.secondaryLabel)
+                                // The Gemini group is Antigravity's own default; label only the alternative family.
+                                if name != "Gemini Models" {
+                                    Text(name)
+                                        .font(.system(size: 9, weight: .medium))
+                                        .foregroundStyle(Color.secondaryLabel)
+                                }
                                 windowChips(shown.filter { ($0.modelName ?? "Models") == name })
                             }
                         }

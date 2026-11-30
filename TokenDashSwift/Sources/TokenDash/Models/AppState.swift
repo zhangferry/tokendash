@@ -12,8 +12,6 @@ import Combine
     var daemonPort: Int = 3456
     var isDaemonReady = false
     var errorMessage: String?
-    /// Coverage notes for readable sources with known history gaps (e.g. legacy formats).
-    var coverageNotes: [String] = []
 
     // Badge
     var badgeImage: NSImage?

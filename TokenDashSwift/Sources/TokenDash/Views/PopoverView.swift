@@ -39,10 +39,6 @@ struct PopoverView: View {
                 errorBanner(error)
             }
 
-            if state.errorMessage == nil, !state.coverageNotes.isEmpty {
-                coverageNote(state.coverageNotes.joined(separator: " "))
-            }
-
             if state.isLoading {
                 loadingContent
             } else {
@@ -103,17 +99,6 @@ struct PopoverView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 11)
-    }
-
-    /// History gaps of readable sources: informative, not a failure state.
-    private func coverageNote(_ message: String) -> some View {
-        Text(message)
-            .font(.system(size: 9))
-            .foregroundStyle(.secondary)
-            .lineLimit(2)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 4)
     }
 
     private func errorBanner(_ message: String) -> some View {

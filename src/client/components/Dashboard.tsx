@@ -14,7 +14,7 @@ import { useCurrency } from '../hooks/useCurrency.js';
 import { cacheHitRate as calculateCacheHitRate } from '../utils/cacheCalculations.js';
 import { modelTokenMode, modelBreakdownTokens } from '../utils/modelAggregation.js';
 
-import { FALLBACK_PRICING_MODEL, getPricing, GO_PRICING_SOURCE } from '../../shared/modelPricing.js';
+import { getPricing, GO_PRICING_SOURCE } from '../../shared/modelPricing.js';
 import { shortModelName } from '../utils/modelNames.js';
 import { AnalyticsSection } from './AnalyticsSection.js';
 import { CodexDataSourcesSettings } from './CodexDataSourcesSettings.js';
@@ -395,10 +395,6 @@ export function Dashboard() {
   }, [filteredDaily]);
 
   const sourceErrors = [...(dailyData.data?.sourceErrors ?? []), ...(projectsData.data?.sourceErrors ?? []), ...(blocksData.data?.sourceErrors ?? []), ...(analyticsData.data?.sourceErrors ?? [])].filter((error, index, all) => all.findIndex(other => other.agent === error.agent && other.message === error.message) === index);
-  // Coverage notes are known history gaps, not read failures: keep them visible without flagging totals as broken.
-  const coverageNotes = [...new Set([dailyData.data, projectsData.data, blocksData.data].flatMap(response => response?.coverageNotes ?? []))];
-  // Models without a list price are still priced (gpt-6.1-sol fallback); surface which ones so the estimate is transparent.
-  const fallbackPricedModels = [...new Set(filteredDaily.flatMap(day => day.modelBreakdowns.filter(model => !getPricing(model.modelName) && model.modelName !== 'deepseek-flash').map(model => model.modelName)))].sort();
   const costsIncomplete = !totals.costAvailable || sourceErrors.length > 0 || filterByTime(blocksData.data?.blocks ?? [], timeRange).some(block => block.costAvailable === false);
   const formatDisplayedCost = (value: number, available = !costsIncomplete) => formatCost(value) + (available ? '' : ' (partial estimate)');
 
@@ -815,9 +811,7 @@ export function Dashboard() {
 
       {dailyData.error && dailyData.data && <p role="alert" className="mb-4 rounded-xl border border-amber-200/60 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">Usage refresh failed. Totals retain the last successful data and may be out of date. {dailyData.error}</p>}
       {sourceErrors.length > 0 && <p role="status" className="mb-4 text-xs text-amber-700">Some sources could not be read. Totals are incomplete: {sourceErrors.map(error => `${AGENT_LABELS[error.agent] || error.agent}: ${error.message}`).join('; ')}</p>}
-      {coverageNotes.length > 0 && <p role="note" className="mb-4 text-xs text-stone-500">Coverage notes: {coverageNotes.join(' ')}</p>}
       <p className="mb-4 text-xs text-stone-500">Costs are estimated by model name, regardless of provider. Go models use Go rates; other configured models use reference rates. These are not subscription charges. Cache savings use base rates.</p>
-      {fallbackPricedModels.length > 0 && <p role="note" className="mb-4 text-xs text-stone-500">Estimated at the {FALLBACK_PRICING_MODEL} fallback rate (no list price): {fallbackPricedModels.join(', ')}</p>}
       {metric === 'sessions' ? (
         <SessionAnalyticsSection key={agent + ":" + project + ":" + timeRange} agent={agent} project={project} range={timeRange} refreshVersion={sessionRefreshVersion} />
       ) : <>

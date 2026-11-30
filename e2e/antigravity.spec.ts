@@ -53,8 +53,8 @@ test('Antigravity shows legacy coverage gaps as notes without flagging totals as
   }));
   await page.goto('/');
   await expect(page.locator('span:text-is("Total tokens")')).toBeVisible();
-  const note = page.getByRole('note').filter({ hasText: 'Coverage notes' });
-  await expect(note).toContainText('4 legacy .pb conversations');
+  // Coverage gaps stay out of the product UI; they must not surface as a warning or an explanatory note.
+  await expect(page.getByText(/not readable offline/i)).toHaveCount(0);
   await expect(page.getByRole('status').filter({ hasText: 'Totals are incomplete' })).toHaveCount(0);
 });
 

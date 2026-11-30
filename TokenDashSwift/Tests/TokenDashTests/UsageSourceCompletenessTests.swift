@@ -69,7 +69,6 @@ final class UsageSourceCompletenessTests: XCTestCase {
 
         XCTAssertEqual(state.todaySummary?.tokens, 2400)
         XCTAssertNil(state.errorMessage, "A legacy-format history gap is not a read failure")
-        XCTAssertEqual(state.coverageNotes, ["4 legacy Antigravity .pb conversation(s) cannot be read offline; historical token coverage is incomplete."])
         XCTAssertFalse(state.tooltipText.contains("unavailable"))
     }
 

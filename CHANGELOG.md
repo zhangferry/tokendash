@@ -1,5 +1,7 @@
 # Changelog
 
+### v1.12.1
+- **No blank Settings window on launch (macOS)** — the desktop app no longer opens an empty 900×450 "Settings" window every time it starts or is re-opened. The menu bar app now uses a pure AppKit lifecycle instead of a placeholder SwiftUI Settings scene; text field shortcuts (cut/copy/paste/select all) and ⌘Q keep working through a minimal main menu.
 ### v1.12.0
 - **Antigravity token statistics** — read Antigravity SQLite databases and JSONL transcripts (Gemini CLI, IDE, CLI and T3 Code per-account histories) for token, model, project and time statistics, with deduplication across migration copies, retries, thinking tokens and cache reads; include the source in All Agents and the desktop menu bar.
 - **Antigravity Coding Plan quotas** — show Gemini and Claude/GPT 5-hour and weekly windows (5h first) in the menu bar and the popover from the signed-in CLI's read-only usage command.

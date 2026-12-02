@@ -1,13 +1,24 @@
 import SwiftUI
 import ServiceManagement
+import AppKit
 
+/// Pure AppKit entry point.
+///
+/// TokenDash is a menu-bar-only app (LSUIElement): every piece of UI is owned by
+/// `AppDelegate` (NSStatusItem + NSPanel hosting SwiftUI views), so there is
+/// nothing for a SwiftUI `Scene` to show. The previous `Settings { EmptyView() }`
+/// placeholder scene was not inert — macOS (Sonoma+) treats a Settings-only app
+/// as "the Settings window is the main window" and opened a blank untitled
+/// window on every launch and on every `open -a TokenDash` reopen. Going through
+/// `NSApplication` directly means no scene graph, hence no stray window.
 @main
-struct TokenDashApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-
-    var body: some Scene {
-        Settings {
-            EmptyView()
+enum TokenDashMain {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) {
+            app.run()
         }
     }
 }
@@ -36,6 +47,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Hide from Dock — menu bar only
         NSApp.setActivationPolicy(.accessory)
+        installMainMenu()
 
         // ── Status Item ──
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -195,6 +207,40 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         daemonHealthTimer?.invalidate()
         badgeUpdater?.stop()
         daemonManager?.stopDaemon()
+    }
+
+    /// Re-launching an already running app (`open -a TokenDash`, Finder
+    /// double-click) must not surface any window — the menu bar icon is the
+    /// only entry point. Returning false stops AppKit from re-showing windows.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        false
+    }
+
+    /// Minimal main menu. Without the SwiftUI App lifecycle there is no default
+    /// menu, and the text fields (API key sheet, settings card) depend on these
+    /// key equivalents for cut/copy/paste/select-all. Deliberately no
+    /// "Settings…" item: settings live inside the popover.
+    private func installMainMenu() {
+        let mainMenu = NSMenu()
+
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit TokenDash",
+                        action: #selector(NSApplication.terminate(_:)),
+                        keyEquivalent: "q")
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        let editMenuItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+        mainMenu.addItem(editMenuItem)
+
+        NSApp.mainMenu = mainMenu
     }
 
     // MARK: - Panel toggle

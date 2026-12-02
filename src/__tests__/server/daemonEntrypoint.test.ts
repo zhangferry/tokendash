@@ -45,6 +45,10 @@ describe('bundled daemon entrypoint', () => {
           ...process.env,
           HOME: home, USERPROFILE: home,
           CODEX_HOME: join(home, '.codex'), TOKENDASH_CODEX_HOME: '', TOKENDASH_CODEX_HOMES: '',
+          // Keep the profile truly empty: a host DSH_HOME (e.g. when run from
+          // DeepSeek Harness) would make warm-up scan the real DeepSeek logs
+          // and block the event loop long enough for the fetches to time out.
+          DSH_HOME: join(home, '.dsh'),
           NODE_PATH: resolve('node_modules'),
           TOKENDASH_SETTINGS_FILE: join(home, '.tokendash', 'settings.json'),
         },

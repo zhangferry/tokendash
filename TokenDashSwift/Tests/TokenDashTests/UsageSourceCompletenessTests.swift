@@ -22,7 +22,7 @@ final class UsageSourceCompletenessTests: XCTestCase {
         XCTAssertEqual(state.todaySummary?.cacheRate ?? -1, 60, accuracy: 0.0001)
         XCTAssertEqual(state.todaySummary?.costAvailable, false)
         XCTAssertTrue(state.errorMessage?.contains("deepseek") == true)
-        XCTAssertTrue(state.tooltipText.contains("partial estimate"))
+        XCTAssertTrue(state.tooltipText.contains(L10n.t(.partialEstimateShort)))
         XCTAssertEqual(state.models.first?.tokens, 1200, "Model totals must include cache writes")
         XCTAssertEqual(state.models.first?.costAvailable, false)
         XCTAssertEqual(state.trend.last?.costAvailable, false)
@@ -58,7 +58,7 @@ final class UsageSourceCompletenessTests: XCTestCase {
         XCTAssertEqual(state.models.first?.costAvailable, false)
         XCTAssertEqual(state.trend.last?.costAvailable, false)
         XCTAssertNil(state.errorMessage, "Unknown pricing does not mean the usage source failed")
-        XCTAssertTrue(state.tooltipText.contains("partial estimate"))
+        XCTAssertTrue(state.tooltipText.contains(L10n.t(.partialEstimateShort)))
     }
 
     func testCoverageNotesDoNotMarkReadableSourceUnavailable() async {

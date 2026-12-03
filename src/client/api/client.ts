@@ -27,6 +27,18 @@ export async function fetchSettings(): Promise<AppSettingsResponse> {
   return res.json();
 }
 
+/** Persist the shared desktop language (system | en | zh-CN) for the macOS / Tauri builds. */
+export async function updateLanguage(language: 'system' | 'en' | 'zh-CN'): Promise<void> {
+  const res = await fetch(`${BASE}/settings/language`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ language }),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to save the language: ${res.status} ${res.statusText}`);
+  }
+}
+
 export async function updateCodexDataPaths(paths: string[]): Promise<AppSettingsResponse> {
   const res = await fetch(`${BASE}/settings/codex-data-paths`, {
     method: 'PUT',

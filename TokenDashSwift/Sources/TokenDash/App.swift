@@ -43,6 +43,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var daemonHealthTimer: Timer?
     private var outsideClickMonitor: Any?
     private var mainContentHeight: CGFloat = 620
+    private var languageObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Hide from Dock — menu bar only
@@ -57,7 +58,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.image = initialBadge
         statusItem.button?.imagePosition = .imageOnly
         statusItem.button?.title = ""
-        statusItem.button?.toolTip = "TokenDash - loading usage data"
+        statusItem.button?.toolTip = L10n.t(.loadingUsageTooltip)
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePopover)
         statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -114,6 +115,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(powerStateChanged),
             name: Notification.Name.NSProcessInfoPowerStateDidChange, object: nil)
 
+        // AppKit builds the main menu once; re-install it when the UI language
+        // changes so the Edit menu titles follow.
+        languageObserver = NotificationCenter.default.addObserver(
+            forName: SettingsStore.languageDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.installMainMenu()
+        }
         // Let AppKit finish installing the status item and panel before any
         // startup service work begins, so the very first click is responsive.
         DispatchQueue.main.async {
@@ -202,6 +210,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let languageObserver {
+            NotificationCenter.default.removeObserver(languageObserver)
+        }
         stopOutsideClickMonitor()
         badgePollTimer?.invalidate()
         daemonHealthTimer?.invalidate()
@@ -219,24 +230,25 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Minimal main menu. Without the SwiftUI App lifecycle there is no default
     /// menu, and the text fields (API key sheet, settings card) depend on these
     /// key equivalents for cut/copy/paste/select-all. Deliberately no
-    /// "Settings…" item: settings live inside the popover.
-    private func installMainMenu() {
+    /// "Settings…" item: settings live inside the popover. Re-runnable: called
+    /// again whenever the UI language changes.
+    func installMainMenu() {
         let mainMenu = NSMenu()
 
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Quit TokenDash",
+        appMenu.addItem(withTitle: L10n.t(.quitTokenDash),
                         action: #selector(NSApplication.terminate(_:)),
                         keyEquivalent: "q")
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
 
         let editMenuItem = NSMenuItem()
-        let editMenu = NSMenu(title: "Edit")
-        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let editMenu = NSMenu(title: L10n.t(.editMenu))
+        editMenu.addItem(withTitle: L10n.t(.cut), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: L10n.t(.copyAction), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: L10n.t(.paste), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: L10n.t(.selectAll), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenuItem.submenu = editMenu
         mainMenu.addItem(editMenuItem)
 

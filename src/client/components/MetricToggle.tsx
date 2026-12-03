@@ -1,4 +1,5 @@
 import type { MetricMode } from '../../shared/types.js';
+import { useI18n } from '../i18n/I18nProvider.js';
 
 interface MetricToggleProps {
   mode: MetricMode;
@@ -6,6 +7,7 @@ interface MetricToggleProps {
 }
 
 export function MetricToggle({ mode, onToggle }: MetricToggleProps) {
+  const { t } = useI18n();
   return (
     <div style={{
       display: 'flex',
@@ -33,7 +35,7 @@ export function MetricToggle({ mode, onToggle }: MetricToggleProps) {
           e.currentTarget.style.backgroundColor = mode === 'tokens' ? '#3b82f6' : '#f3f4f6';
         }}
       >
-        Tokens
+        {t('nav.tokens')}
       </button>
       <button
         onClick={onToggle}
@@ -55,7 +57,7 @@ export function MetricToggle({ mode, onToggle }: MetricToggleProps) {
           e.currentTarget.style.backgroundColor = mode === 'usd' ? '#3b82f6' : '#f3f4f6';
         }}
       >
-        Cost (USD)
+        {t('dashboard.costUsd')}
       </button>
     </div>
   );

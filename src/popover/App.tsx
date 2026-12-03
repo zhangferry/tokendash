@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { useI18n } from '../client/i18n/I18nProvider.js';
+import { detectLanguage, type Language } from '../client/i18n/index.js';
+import { getExchangeRate } from './api.js';
 import type { HourlyRange } from './aggregate.js';
 import { ActivityChart } from './components/ActivityChart.js';
 import { ActionButtons } from './components/ActionButtons.js';
@@ -9,9 +12,10 @@ import { SettingsView } from './components/SettingsView.js';
 import { TrendSection } from './components/TrendSection.js';
 import { UsageSection } from './components/UsageSection.js';
 import { WarningIcon } from './components/icons.js';
+import { DEFAULT_EXCHANGE_RATE } from './format.js';
 import { hidePopover, invoke, isHosted, loadSettings, onHostEvent, openDashboard, saveSettings, setPopoverHeight } from './host.js';
 import { usePopoverData } from './usePopoverData.js';
-import type { Appearance, DesktopSettings } from './types.js';
+import type { Appearance, DesktopLanguage, DesktopSettings } from './types.js';
 
 const DEFAULT_SETTINGS: DesktopSettings = {
   backgroundRefreshSecs: 3_600,
@@ -20,7 +24,23 @@ const DEFAULT_SETTINGS: DesktopSettings = {
   launchAtLogin: false,
   lowQuotaNotifications: true,
   lowQuotaThresholdPercent: 80,
+  language: 'system',
 };
+
+/**
+ * Language behind the `system` choice. The Rust shell already resolved the
+ * desktop locale into `?lang=` on the popover URL; a plain-browser preview
+ * falls back to the webview locale.
+ */
+function systemLanguage(): Language {
+  const queryLanguage = new URLSearchParams(window.location.search).get('lang');
+  const browserLanguages = navigator.languages ?? [navigator.language];
+  return detectLanguage({ stored: null, queryLanguage, browserLanguages });
+}
+
+function resolvedLanguage(setting: DesktopLanguage | undefined): Language {
+  return setting === 'en' || setting === 'zh-CN' ? setting : systemLanguage();
+}
 
 function asRange(value: string): HourlyRange {
   return value === '3h' || value === '15m' ? value : '1d';
@@ -32,7 +52,11 @@ export function App() {
   const [visible, setVisible] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
   const [version, setVersion] = useState('');
+  const [exchangeRate, setExchangeRate] = useState(DEFAULT_EXCHANGE_RATE);
   const panelRef = useRef<HTMLDivElement>(null);
+  const { language, locale, setLanguage, t } = useI18n();
+  const languageRef = useRef(language);
+  languageRef.current = language;
 
   const range = asRange(settings.hourlyRange);
   const data = usePopoverData(settings, range, visible);
@@ -47,7 +71,9 @@ export function App() {
     let active = true;
     void loadSettings()
       .then((loaded) => {
-        if (active) setSettings(loaded);
+        if (!active) return;
+        setSettings(loaded);
+        applyLanguage(loaded.language);
       })
       .catch(() => undefined);
     void invoke<string>('app_version')
@@ -56,6 +82,18 @@ export function App() {
       })
       .catch(() => undefined);
     setReady(true);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void getExchangeRate()
+      .then((rate) => {
+        if (active) setExchangeRate(rate);
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
@@ -110,12 +148,23 @@ export function App() {
 
   const changeRange = useCallback((next: HourlyRange) => patchSettings({ hourlyRange: next }), [patchSettings]);
 
+  /** Switches the panel now; the desktop setting is persisted by the caller so the tray and URLs follow. */
+  const applyLanguage = useCallback((setting: DesktopLanguage | undefined) => {
+    const next = resolvedLanguage(setting);
+    if (next !== languageRef.current) setLanguage(next);
+  }, [setLanguage]);
+
+  const changeLanguage = useCallback((next: DesktopLanguage) => {
+    patchSettings({ language: next });
+    applyLanguage(next);
+  }, [patchSettings, applyLanguage]);
+
   const summary = data.summary;
   const cacheRate = summary?.cacheRate ?? 0;
 
   return (
     <div className="panel" ref={panelRef}>
-      <Header summary={summary} cacheRate={cacheRate} refreshing={data.refreshing} onRefresh={data.refreshNow} />
+      <Header summary={summary} cacheRate={cacheRate} refreshing={data.refreshing} onRefresh={data.refreshNow} locale={locale} exchangeRate={exchangeRate} />
 
       {data.error ? (
         <div className="error-banner">
@@ -132,12 +181,13 @@ export function App() {
           quotas={data.quotas}
           version={version}
           onPatch={patchSettings}
+          onLanguageChange={changeLanguage}
           onClose={() => setShowSettings(false)}
         />
       ) : data.loading || !ready ? (
         <div className="loading-line">
           <span className="spinner" />
-          <span>Loading usage data…</span>
+          <span>{t('popover.common.loadingUsage')}</span>
         </div>
       ) : (
         <>

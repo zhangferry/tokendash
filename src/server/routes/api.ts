@@ -58,6 +58,7 @@ export interface AppInfo {
 function buildSettingsResponse() {
   return validateAppSettings({
     billing: { exchangeRate: readAppSettings().billing?.exchangeRate ?? 6 },
+    language: readAppSettings().language ?? 'system',
     codex: {
       officialDataPaths: getOfficialCodexDataPaths(),
       environmentDataPaths: getEnvironmentCodexDataPaths(),
@@ -139,6 +140,19 @@ export function registerApiRoutes(router: Router, appInfo: AppInfo): void {
       res.json(buildSettingsResponse());
     } catch (failure) {
       res.status(500).json({ error: failure instanceof Error ? failure.message : 'Failed to save the exchange rate.' });
+    }
+  });
+  router.put('/settings/language', (req, res) => {
+    const language = req.body?.language;
+    if (language !== 'system' && language !== 'en' && language !== 'zh-CN') {
+      res.status(400).json({ error: 'Language must be one of: system, en, zh-CN.' });
+      return;
+    }
+    try {
+      writeAppSettings({ ...readAppSettings(), language });
+      res.json(buildSettingsResponse());
+    } catch (failure) {
+      res.status(500).json({ error: failure instanceof Error ? failure.message : 'Failed to save the language.' });
     }
   });
   router.get('/app-info', getAppInfo(appInfo));

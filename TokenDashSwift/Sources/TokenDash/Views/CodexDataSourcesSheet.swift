@@ -17,7 +17,7 @@ struct CodexDataSourcesSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Codex Data Sources")
+                Text(L10n.t(.codexDataSourcesTitle))
                     .font(.system(size: 14, weight: .bold))
                 Spacer()
             }
@@ -25,7 +25,7 @@ struct CodexDataSourcesSheet: View {
             .padding(.top, 18)
             .padding(.bottom, 4)
 
-            Text("Official Codex data is scanned by default. Add one or more custom Codex-compatible homes for non-official clients.")
+            Text(L10n.t(.codexDataSourcesIntro))
                 .font(.system(size: 10))
                 .foregroundStyle(Color.secondaryLabel)
                 .fixedSize(horizontal: false, vertical: true)
@@ -33,12 +33,12 @@ struct CodexDataSourcesSheet: View {
                 .padding(.bottom, 12)
 
             if isLoading {
-                ProgressView("Loading settings…")
+                ProgressView(L10n.t(.loadingSettings))
                     .controlSize(.small)
                     .frame(maxWidth: .infinity, minHeight: 180)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Custom paths")
+                    Text(L10n.t(.customPaths))
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Color.secondaryLabel)
                     TextEditor(text: $draftText)
@@ -49,7 +49,7 @@ struct CodexDataSourcesSheet: View {
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.dividerColor, lineWidth: 0.5))
                         .disabled(isSaving)
-                    Text("Multiple paths are supported: put one path per line. Each home should contain sessions/ or archived_sessions/; direct transcript folders also work.")
+                    Text(L10n.t(.customPathsHint))
                         .font(.system(size: 10))
                         .foregroundStyle(Color.secondaryLabel)
                         .fixedSize(horizontal: false, vertical: true)
@@ -76,7 +76,7 @@ struct CodexDataSourcesSheet: View {
 
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }
+                Button(L10n.t(.cancel)) { dismiss() }
                     .controlSize(.small)
                     .disabled(isSaving)
                 Button {
@@ -85,10 +85,10 @@ struct CodexDataSourcesSheet: View {
                     if isSaving {
                         HStack(spacing: 5) {
                             ProgressView().controlSize(.mini)
-                            Text("Saving…")
+                            Text(L10n.t(.saving))
                         }
                     } else {
-                        Text("Save")
+                        Text(L10n.t(.save))
                     }
                 }
                 .controlSize(.small)
@@ -106,11 +106,11 @@ struct CodexDataSourcesSheet: View {
     private var resolvedSources: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Resolved sources")
+                Text(L10n.t(.resolvedSources))
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Color.secondaryLabel)
                 Spacer()
-                Text("\(settings?.codex.resolvedDataPaths.count ?? 0) paths")
+                Text(L10n.t(.pathsCount, settings?.codex.resolvedDataPaths.count ?? 0))
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(Color.tertiaryLabel)
             }
@@ -124,7 +124,7 @@ struct CodexDataSourcesSheet: View {
                             Text(source.path)
                                 .font(.system(size: 10, design: .monospaced))
                                 .lineLimit(1)
-                            Text("\(sourceLabel(source.kind)) · \(source.readable ? "readable" : "missing")")
+                            Text("\(sourceLabel(source.kind)) · \(source.readable ? L10n.t(.readable) : L10n.t(.missing))")
                                 .font(.system(size: 9, weight: .medium))
                                 .foregroundStyle(Color.secondaryLabel)
                         }
@@ -171,7 +171,7 @@ struct CodexDataSourcesSheet: View {
                 let next = try await client.updateCodexDataPaths(paths)
                 settings = next
                 draftText = next.codex.customDataPaths.joined(separator: "\n")
-                feedback = "Saved. Dashboard data is refreshing."
+                feedback = L10n.t(.savedRefreshing)
                 state.badgeUpdater?.refreshNow()
                 try? await Task.sleep(for: .milliseconds(600))
                 dismiss()
@@ -191,9 +191,9 @@ struct CodexDataSourcesSheet: View {
 
     private func sourceLabel(_ kind: String) -> String {
         switch kind {
-        case "official": return "Official"
-        case "environment": return "Environment"
-        default: return "Custom"
+        case "official": return L10n.t(.sourceOfficial)
+        case "environment": return L10n.t(.sourceEnvironment)
+        default: return L10n.t(.sourceCustom)
         }
     }
 }

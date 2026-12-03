@@ -9,6 +9,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::paths;
 
+/// Language choices the desktop shell understands. `system` follows the
+/// process locale; the other two are the dashboard languages.
+pub const LANGUAGE_CHOICES: [&str; 3] = ["system", "en", "zh-CN"];
+
+/// The dashboard language behind the `system` choice: Chinese when any of the
+/// standard POSIX locale variables names a Chinese locale, English otherwise.
+pub fn system_is_zh() -> bool {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .any(|value| value.to_ascii_lowercase().contains("zh"))
+}
+
 /// Cadences mirror the macOS `RefreshInterval` cases so both platform builds
 /// offer the same choices.
 pub const REFRESH_CHOICES_SECS: [u64; 3] = [600, 1_800, 3_600];
@@ -25,6 +38,9 @@ pub struct DesktopSettings {
     pub launch_at_login: bool,
     pub low_quota_notifications: bool,
     pub low_quota_threshold_percent: u32,
+    /// `system` | `en` | `zh-CN`; drives the tray menu and the `?lang=` on
+    /// every dashboard / popover URL the shell opens.
+    pub language: String,
 }
 
 impl Default for DesktopSettings {
@@ -36,6 +52,7 @@ impl Default for DesktopSettings {
             launch_at_login: false,
             low_quota_notifications: true,
             low_quota_threshold_percent: 80,
+            language: "system".to_string(),
         }
     }
 }
@@ -54,8 +71,35 @@ impl DesktopSettings {
             self.hourly_range = "1d".to_string();
         }
         self.low_quota_threshold_percent = self.low_quota_threshold_percent.clamp(1, 100);
+        if !LANGUAGE_CHOICES.contains(&self.language.as_str()) {
+            self.language = "system".to_string();
+        }
         self
     }
+
+    /// `en` or `zh-CN`: the explicit choice, or the process locale for `system`.
+    pub fn resolved_language(&self) -> &'static str {
+        resolve_language(&self.language, system_is_zh())
+    }
+}
+
+/// Maps a stored language choice to the dashboard language to use.
+pub fn resolve_language(language: &str, system_is_zh: bool) -> &'static str {
+    match language {
+        "zh-CN" => "zh-CN",
+        "system" if system_is_zh => "zh-CN",
+        _ => "en",
+    }
+}
+
+/// Language the shell should use right now, from the persisted settings.
+pub fn resolved_language() -> &'static str {
+    load().resolved_language()
+}
+
+/// Appends `?lang=` so the web dashboard and popover follow the desktop language.
+pub fn with_lang(url: &str) -> String {
+    format!("{url}?lang={}", resolved_language())
 }
 
 pub fn load() -> DesktopSettings {
@@ -270,6 +314,7 @@ mod tests {
             launch_at_login: true,
             low_quota_notifications: false,
             low_quota_threshold_percent: 0,
+            language: "fr".to_string(),
         }
         .normalized();
 
@@ -277,7 +322,30 @@ mod tests {
         assert_eq!(settings.appearance, "system");
         assert_eq!(settings.hourly_range, "1d");
         assert_eq!(settings.low_quota_threshold_percent, 1);
+        assert_eq!(settings.language, "system");
         assert!(settings.launch_at_login);
+    }
+
+    #[test]
+    fn language_defaults_to_system_and_keeps_valid_choices() {
+        assert_eq!(DesktopSettings::default().language, "system");
+        for choice in LANGUAGE_CHOICES {
+            let settings = DesktopSettings { language: choice.to_string(), ..DesktopSettings::default() }.normalized();
+            assert_eq!(settings.language, choice);
+        }
+        let parsed: DesktopSettings =
+            serde_json::from_str(r#"{"language":"zh-CN"}"#).expect("language parses");
+        assert_eq!(parsed.language, "zh-CN");
+        assert_eq!(parsed.resolved_language(), "zh-CN");
+    }
+
+    #[test]
+    fn resolve_language_follows_system_only_for_the_system_choice() {
+        assert_eq!(resolve_language("system", true), "zh-CN");
+        assert_eq!(resolve_language("system", false), "en");
+        assert_eq!(resolve_language("zh-CN", false), "zh-CN");
+        assert_eq!(resolve_language("en", true), "en");
+        assert_eq!(resolve_language("bogus", true), "en");
     }
 
     #[test]
@@ -287,6 +355,7 @@ mod tests {
         assert_eq!(defaults.hourly_range, "1d");
         assert!(defaults.low_quota_notifications);
         assert_eq!(defaults.low_quota_threshold_percent, 80);
+        assert_eq!(defaults.language, "system");
         assert!(!defaults.launch_at_login);
     }
 

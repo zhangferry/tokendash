@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 
 import type { BlocksResponse } from '../../shared/types.js';
 import { aggregate, computeBuckets, reaggregate, realtimeWindow } from '../../popover/aggregate.js';
-import { formatCost, formatTokens, shortModelName } from '../../popover/format.js';
+import {
+  currencyOf,
+  formatCost,
+  formatResetCountdown,
+  formatTokens,
+  shortDate,
+  shortModelName,
+  todayLabel,
+  weekdayShort,
+} from '../../popover/format.js';
 import { evaluateLowQuota } from '../../popover/usePopoverData.js';
 import type { DesktopSettings } from '../../popover/types.js';
 
@@ -101,6 +110,38 @@ describe('popover formatting', () => {
     expect(formatCost(1234)).toBe('$1234');
   });
 
+  it('converts costs to yuan for the Chinese UI using the dashboard exchange rate', () => {
+    expect(currencyOf('zh-CN')).toBe('CNY');
+    expect(currencyOf('en')).toBe('USD');
+    // en → $, unchanged by the exchange rate
+    expect(formatCost(4.5, { currency: 'USD', exchangeRate: 7 })).toBe('$4.50');
+    // zh → ¥ with the exchange rate applied (default 6)
+    expect(formatCost(4.5, { currency: 'CNY' })).toBe('¥27.0');
+    expect(formatCost(4.5, { currency: 'CNY', exchangeRate: 7 })).toBe('¥31.5');
+    expect(formatCost(0.001, { currency: 'CNY' })).toBe('¥0');
+    expect(formatCost(0.01, { currency: 'CNY' })).toBe('¥0.06');
+    expect(formatCost(1234, { currency: 'CNY', exchangeRate: 7 })).toBe('¥8638');
+  });
+
+  it('formats dates and reset countdowns per locale', () => {
+    const now = new Date(2026, 11, 3, 8, 47);
+    expect(todayLabel(now, 'en-US')).toBe('Dec 3, 08:47');
+    expect(todayLabel(now, 'zh-CN')).toBe('12月3日 08:47');
+    expect(weekdayShort('2026-12-3', 'en-US')).toBe('Thu');
+    expect(weekdayShort('2026-12-3', 'zh-CN')).toBe('周四');
+    expect(shortDate('2026-11-3', 'en-US')).toBe('Nov 3');
+    expect(shortDate('2026-11-3', 'zh-CN')).toBe('11月3日');
+    const inThreeHours = new Date(now.getTime() + 3 * 3600_000 + 20 * 60_000).toISOString();
+    expect(formatResetCountdown(inThreeHours, now, 'en-US')).toBe('in 3h 20m');
+    expect(formatResetCountdown(inThreeHours, now, 'zh-CN')).toBe('3 小时 20 分钟后');
+    expect(formatResetCountdown(now.toISOString(), now, 'en-US')).toBe('soon');
+    expect(formatResetCountdown(now.toISOString(), now, 'zh-CN')).toBe('即将重置');
+    const far = new Date(2026, 11, 20).toISOString();
+    expect(formatResetCountdown(far, now, 'en-US')).toBe('on Dec 20');
+    expect(formatResetCountdown(far, now, 'zh-CN')).toBe('12月20日');
+    expect(formatResetCountdown('not a date', now, 'en-US')).toBeNull();
+  });
+
   it('shortens Claude model names and leaves others alone', () => {
     expect(shortModelName('claude-sonnet-4-6')).toBe('Sonnet 4');
     expect(shortModelName('claude-opus-4-1')).toBe('Opus 4');
@@ -135,6 +176,13 @@ describe('low quota notifications', () => {
     expect(evaluateLowQuota([snapshot(90)], SETTINGS, alerted)).toHaveLength(0);
     expect(alerted.size).toBe(0);
     expect(evaluateLowQuota([snapshot(10)], SETTINGS, alerted)).toHaveLength(1);
+  });
+
+  it('localises low quota notifications', () => {
+    const alerted = new Set<string>();
+    const first = evaluateLowQuota([snapshot(15)], SETTINGS, alerted, 'zh-CN');
+    expect(first[0].title).toBe('GLM Coding Plan 额度不足');
+    expect(first[0].body).toBe('5-Hour Window：已用 85% — 剩余 15%');
   });
 
   it('stays silent when notifications are off or the provider is not ok', () => {

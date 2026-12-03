@@ -557,9 +557,9 @@ enum DaemonError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .nodeNotFound: return "Node.js not found. Install Node.js to use TokenDash."
-        case .daemonScriptNotFound: return "Daemon script not found in app bundle."
-        case .timeout: return "Daemon did not start within 10 seconds."
+        case .nodeNotFound: return L10n.t(.nodeNotFound)
+        case .daemonScriptNotFound: return L10n.t(.daemonScriptNotFound)
+        case .timeout: return L10n.t(.daemonTimeout)
         }
     }
 }

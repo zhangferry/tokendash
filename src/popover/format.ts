@@ -1,5 +1,20 @@
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+import { translate, type Language } from '../client/i18n/index.js';
+
+export type Currency = 'USD' | 'CNY';
+
+/** Fallback when `GET /api/settings` has no `billing.exchangeRate` yet. */
+export const DEFAULT_EXCHANGE_RATE = 6;
+
+/** Costs arrive in USD; the Chinese UI shows them in yuan like the web dashboard. */
+export function currencyOf(language: string): Currency {
+  return language.toLowerCase().startsWith('zh') ? 'CNY' : 'USD';
+}
+
+export interface MoneyOptions {
+  currency?: Currency;
+  /** Yuan per USD, from `billing.exchangeRate`. Only read for `CNY`. */
+  exchangeRate?: number;
+}
 
 function trimTrailingZero(value: string): string {
   if (!value.includes('.')) return value;
@@ -16,12 +31,16 @@ export function formatTokens(tokens: number): string {
   return '0';
 }
 
-export function formatCost(cost: number): string {
-  const value = Math.abs(cost);
-  if (value < 0.05) return '$0';
-  if (value < 10) return '$' + cost.toFixed(2);
-  if (value < 100) return '$' + cost.toFixed(1);
-  return '$' + cost.toFixed(0);
+export function formatCost(cost: number, options: MoneyOptions = {}): string {
+  const currency = options.currency ?? 'USD';
+  const rate = currency === 'CNY' ? options.exchangeRate ?? DEFAULT_EXCHANGE_RATE : 1;
+  const symbol = currency === 'CNY' ? '¥' : '$';
+  const amount = cost * rate;
+  const value = Math.abs(amount);
+  if (value < 0.05) return `${symbol}0`;
+  if (value < 10) return symbol + amount.toFixed(2);
+  if (value < 100) return symbol + amount.toFixed(1);
+  return symbol + amount.toFixed(0);
 }
 
 export function formatPercent(value: number): string {
@@ -49,8 +68,17 @@ export function todayString(now = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-export function todayLabel(now = new Date()): string {
-  return `${MONTHS[now.getMonth()]} ${now.getDate()}, ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+/** Locale-aware date text. `locale` is a BCP 47 tag from `useI18n().locale`. */
+function dateFormatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat(locale, options);
+}
+
+function languageOf(locale: string): Language {
+  return locale.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+}
+
+export function todayLabel(now = new Date(), locale = 'en-US'): string {
+  return dateFormatter(locale, { month: 'short', day: 'numeric', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).format(now);
 }
 
 function parseDateKey(key: string): Date | null {
@@ -59,14 +87,14 @@ function parseDateKey(key: string): Date | null {
   return new Date(parts[0], parts[1] - 1, parts[2]);
 }
 
-export function weekdayShort(dateKey: string): string {
+export function weekdayShort(dateKey: string, locale = 'en-US'): string {
   const date = parseDateKey(dateKey);
-  return date ? WEEKDAYS[date.getDay()] : '';
+  return date ? dateFormatter(locale, { weekday: 'short' }).format(date) : '';
 }
 
-export function shortDate(dateKey: string): string {
+export function shortDate(dateKey: string, locale = 'en-US'): string {
   const date = parseDateKey(dateKey);
-  return date ? `${MONTHS[date.getMonth()]} ${date.getDate()}` : dateKey;
+  return date ? dateFormatter(locale, { month: 'short', day: 'numeric' }).format(date) : dateKey;
 }
 
 export function dayOfMonth(dateKey: string): string {
@@ -74,18 +102,23 @@ export function dayOfMonth(dateKey: string): string {
   return date ? String(date.getDate()) : '';
 }
 
-/** Countdown text for a quota window reset, e.g. "in 3h 20m" or "on Nov 3". */
-export function formatResetCountdown(iso: string, now = new Date()): string | null {
+/** Countdown text for a quota window reset, e.g. "in 3h 20m" / "3 小时 20 分钟后", or "on Nov 3" for far dates. */
+export function formatResetCountdown(iso: string, now = new Date(), locale = 'en-US'): string | null {
   const resetsAt = new Date(iso);
   if (Number.isNaN(resetsAt.getTime())) return null;
+  const language = languageOf(locale);
   const secs = (resetsAt.getTime() - now.getTime()) / 1000;
-  if (secs <= 0) return 'soon';
+  if (secs <= 0) return translate(language, 'popover.plan.reset.soon');
   const mins = Math.floor(secs / 60);
-  if (mins < 60) return `in ${mins}m`;
+  if (mins < 60) return translate(language, 'popover.plan.reset.minutes', { minutes: mins });
   const hours = Math.floor(mins / 60);
   const remMins = mins % 60;
-  if (hours < 24) return remMins > 0 ? `in ${hours}h ${remMins}m` : `in ${hours}h`;
+  if (hours < 24) {
+    return remMins > 0
+      ? translate(language, 'popover.plan.reset.hours', { hours, minutes: remMins })
+      : translate(language, 'popover.plan.reset.hoursOnly', { hours });
+  }
   const days = Math.floor(hours / 24);
-  if (days < 7) return `in ${days}d`;
-  return `on ${MONTHS[resetsAt.getMonth()]} ${resetsAt.getDate()}`;
+  if (days < 7) return translate(language, 'popover.plan.reset.days', { days });
+  return translate(language, 'popover.plan.reset.onDate', { date: shortDate(todayString(resetsAt), locale) });
 }

@@ -13,6 +13,19 @@ protocol APIClientProtocol {
     func getBlocks(agent: String, refresh: Bool, granularity: BlocksGranularity) async throws -> BlocksResponse
     func getProjects(agent: String, refresh: Bool) async throws -> ProjectsResponse
     func getQuota(refresh: Bool) async throws -> QuotaResponse
+    func getSettings() async throws -> AppSettingsResponse
+    /// Persist the shared language so the web dashboard / other desktop builds agree.
+    func updateLanguage(_ tag: String) async throws
+}
+
+extension APIClientProtocol {
+    func updateLanguage(_ tag: String) async throws {}
+    /// Test doubles don't care about billing settings; the real client overrides.
+    func getSettings() async throws -> AppSettingsResponse {
+        AppSettingsResponse(codex: CodexSettingsResponse(officialDataPaths: [], environmentDataPaths: [],
+                                                        customDataPaths: [], resolvedDataPaths: []),
+                            billing: nil)
+    }
 }
 
 /// Lightweight HTTP client for the local TokenDash API.
@@ -72,6 +85,19 @@ actor APIClient: APIClientProtocol {
             throw APIClientError.httpError(statusCode)
         }
         return try JSONDecoder().decode(AppSettingsResponse.self, from: data)
+    }
+
+    func updateLanguage(_ tag: String) async throws {
+        guard let url = URL(string: baseURL + "/settings/language") else {
+            throw APIClientError.invalidURL
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "PUT"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(["language": tag])
+        let (_, response) = try await URLSession.shared.data(for: request)
+        let statusCode = (response as? HTTPURLResponse)?.statusCode ?? -1
+        guard statusCode == 200 else { throw APIClientError.httpError(statusCode) }
     }
 
     func validateCredential(provider: String, apiKey: String) async throws -> QuotaCredentialValidationResponse {
@@ -145,8 +171,8 @@ enum APIClientError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidURL: return "Invalid API URL"
-        case .httpError(let code): return "HTTP error \(code)"
+        case .invalidURL: return L10n.t(.invalidApiUrl)
+        case .httpError(let code): return L10n.t(.httpError, code)
         }
     }
 }

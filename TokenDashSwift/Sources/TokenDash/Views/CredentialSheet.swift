@@ -21,7 +21,7 @@ struct CredentialSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Coding Plan Credentials")
+                Text(L10n.t(.codingPlanCredentials))
                     .font(.system(size: 14, weight: .bold))
                 Spacer()
             }
@@ -29,7 +29,7 @@ struct CredentialSheet: View {
             .padding(.top, 18)
             .padding(.bottom, 4)
 
-            Text("Keys are stored locally in ~/.tokendash/credentials.json and read by the local server only. They never leave your machine.")
+            Text(L10n.t(.credentialsIntro))
                 .font(.system(size: 10))
                 .foregroundStyle(Color.secondaryLabel)
                 .padding(.horizontal, 18)
@@ -53,7 +53,7 @@ struct CredentialSheet: View {
 
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }
+                Button(L10n.t(.cancel)) { dismiss() }
                     .controlSize(.small)
                     .disabled(isSaving)
                 Button {
@@ -63,10 +63,10 @@ struct CredentialSheet: View {
                         HStack(spacing: 5) {
                             ProgressView()
                                 .controlSize(.mini)
-                            Text("Validating…")
+                            Text(L10n.t(.validating))
                         }
                     } else {
-                        Text("Save")
+                        Text(L10n.t(.save))
                     }
                 }
                     .controlSize(.small)
@@ -81,7 +81,7 @@ struct CredentialSheet: View {
         .onAppear { loadKeys() }
     }
 
-    private func providerRow(_ provider: (id: String, name: String, hint: String)) -> some View {
+    private func providerRow(_ provider: (id: String, name: String, hint: L10n.Key)) -> some View {
         let existing = CredentialStore.get(provider.id)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
@@ -97,7 +97,7 @@ struct CredentialSheet: View {
                 }
                 Spacer()
                 if existing != nil {
-                    Button("Remove") { remove(provider.id) }
+                    Button(L10n.t(.remove)) { remove(provider.id) }
                         .font(.system(size: 10))
                         .controlSize(.small)
                         .buttonStyle(.plain)
@@ -111,7 +111,7 @@ struct CredentialSheet: View {
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            SecureField(provider.hint, text: Binding(
+            SecureField(L10n.t(provider.hint), text: Binding(
                 get: { keys[provider.id] ?? "" },
                 set: {
                     keys[provider.id] = $0
@@ -183,7 +183,7 @@ struct CredentialSheet: View {
             for (provider, token) in proposed {
                 CredentialStore.set(ProviderCredential(apiKey: token, baseUrl: nil), for: provider)
             }
-            savedFeedback = "Credentials verified and saved."
+            savedFeedback = L10n.t(.credentialsSaved)
             state.badgeUpdater?.refreshNow()
             try? await Task.sleep(for: .milliseconds(700))
             dismiss()
@@ -195,7 +195,7 @@ struct CredentialSheet: View {
         keys.removeValue(forKey: provider)
         validationStates.removeValue(forKey: provider)
         state.badgeUpdater?.refreshNow()
-        savedFeedback = "Removed."
+        savedFeedback = L10n.t(.removed)
     }
 
     private func validationMessage(_ status: QuotaProviderStatus) -> String {
@@ -203,12 +203,12 @@ struct CredentialSheet: View {
             return message
         }
         switch status.state {
-        case "auth_failed": return "The token was rejected. Check it and try again."
-        case "rate_limited": return "The provider is rate-limiting validation. Try again shortly."
-        case "timed_out": return "Validation timed out. Check your connection and try again."
-        case "upstream_unavailable": return "The provider is currently unavailable."
-        case "malformed_response": return "The provider returned an unexpected response."
-        default: return "Unable to validate this token."
+        case "auth_failed": return L10n.t(.validationRejected)
+        case "rate_limited": return L10n.t(.validationRateLimited)
+        case "timed_out": return L10n.t(.validationTimedOut)
+        case "upstream_unavailable": return L10n.t(.validationUnavailable)
+        case "malformed_response": return L10n.t(.validationMalformed)
+        default: return L10n.t(.validationFailed)
         }
     }
 }

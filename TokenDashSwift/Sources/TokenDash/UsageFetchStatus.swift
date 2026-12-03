@@ -10,13 +10,13 @@ struct UsageFetchStatus {
 
     var warning: String? {
         guard !failedSources.isEmpty else { return nil }
-        return "Partial usage: \(failedSources.sorted().joined(separator: ", ")) unavailable."
+        return L10n.t(.partialUsage, failedSources.sorted().joined(separator: ", "))
     }
 
     func requireSuccess(sourceCount: Int) throws {
         if sourceCount > 0 && successes == 0 {
             throw NSError(domain: "TokenDash", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "Unable to fetch usage from any source. Retrying…"])
+                          userInfo: [NSLocalizedDescriptionKey: L10n.t(.unableToFetchUsage)])
         }
     }
 }

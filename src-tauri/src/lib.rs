@@ -197,6 +197,7 @@ fn save_desktop_settings(
         settings::apply_autostart(saved.launch_at_login)?;
     }
     tray::sync_autostart(&app, saved.launch_at_login);
+    tray::sync_language(&app);
     Ok(saved)
 }
 
@@ -224,11 +225,16 @@ fn get_daemon_port(app: AppHandle) -> Option<u16> {
     app.state::<DaemonState>().port()
 }
 
+/// Dashboard URL carrying the desktop language so the web UI opens in the
+/// same language as the tray and popover.
+pub fn dashboard_url(port: u16) -> String {
+    settings::with_lang(&format!("http://127.0.0.1:{port}/"))
+}
+
 #[tauri::command]
 async fn open_dashboard(app: AppHandle) -> Result<(), String> {
     let port = daemon::ensure_started(&app).await?;
-    open::that(format!("http://127.0.0.1:{port}/"))
-        .map_err(|error| format!("Failed to open browser: {error}"))
+    open::that(dashboard_url(port)).map_err(|error| format!("Failed to open browser: {error}"))
 }
 
 #[tauri::command]

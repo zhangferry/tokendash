@@ -1,0 +1,259 @@
+import Foundation
+
+/// UI language. `.system` follows macOS (`Locale.preferredLanguages`); the
+/// other two force a language regardless of the system setting so the user
+/// can switch inside the app without relaunching.
+enum AppLanguage: String, CaseIterable, Identifiable {
+    case system
+    case english = "en"
+    case zhHans = "zh-Hans"
+
+    var id: String { rawValue }
+
+    /// Menu label shown in the Settings picker (each language in its own words,
+    /// so a user who cannot read the current language can still find theirs).
+    var label: String {
+        switch self {
+        case .system: return L10n.t(.languageSystem)
+        case .english: return "English"
+        case .zhHans: return "简体中文"
+        }
+    }
+
+    /// The language actually in effect after resolving `.system`.
+    var resolved: AppLanguage {
+        switch self {
+        case .system:
+            let preferred = Locale.preferredLanguages.first?.lowercased() ?? "en"
+            return preferred.hasPrefix("zh") ? .zhHans : .english
+        default: return self
+        }
+    }
+
+    /// Identifier for date / number formatting.
+    var localeIdentifier: String {
+        self == .zhHans ? "zh_CN" : "en_US"
+    }
+
+    /// Ident passed to the web dashboard (`?lang=`).
+    var webTag: String {
+        self == .zhHans ? "zh-CN" : "en"
+    }
+}
+
+/// In-app string table. A plain Swift dictionary pair (rather than a String
+/// Catalog) because the language must switch at runtime inside the packaged
+/// SwiftPM executable, and because `CodingPlanTableTests`/`L10nTests` can
+/// then assert both tables carry exactly the same keys — a missing translation
+/// fails the build's tests instead of shipping English.
+enum L10n {
+    enum Key: String, CaseIterable {
+        // Common
+        case refresh, refreshing, dashboard, settings, quit, copy, done, cancel, save, close, loading, retry
+        // Settings card
+        case languageSystem, language, appearance, appearanceSystem, appearanceLight, appearanceDark
+        case refreshInterval, refresh10Min, refresh30Min, refresh1Hour
+        case hourlyRangeToday, hourlyRange3Hours, hourlyRange15Min, hourlyRangeTodayShort, hourlyRange3HoursShort, hourlyRange15MinutesShort
+        case launchAtLogin, lowQuotaNotifications, lowQuotaThreshold, autoCheckUpdates, checkForUpdates, upToDate
+        // Sections
+        case codingPlan, usage, activity, trend, projects, models, sessions, agents
+        // Status
+        case stale, cached, noCodingPlan, noActiveLimits, authFailed, providerUnavailable, rateLimited, timedOut, malformedResponse
+        // Quota window headers
+        case quotaHour, quota5h, quotaWeekly
+        // Main menu
+        case quitTokenDash, editMenu, cut, copyAction, paste, selectAll
+        // Settings
+        case general, dataSources, codingPlans, notifications, aboutUpdates, backgroundRefresh, codexDataPaths,
+             apiCredentials, apiCredentialsConnected, lowQuotaAlerts, alertThreshold, version, autoUpdateChecks,
+             githubRepository, configure, manage, on, off, remove
+        // Codex data sources sheet
+        case codexDataSourcesTitle, codexDataSourcesIntro, loadingSettings, customPaths, customPathsHint,
+             resolvedSources, pathsCount, readable, missing, sourceOfficial, sourceEnvironment, sourceCustom,
+             savedRefreshing, saving
+        // Credential sheet
+        case codingPlanCredentials, credentialsIntro, credentialsSaved, removed, validating,
+             validationRejected, validationRateLimited, validationTimedOut, validationUnavailable,
+             validationMalformed, validationFailed, hintGlm, hintKimi, hintMiniMax
+        // Coding plan table
+        case unavailable, resetsSoon, resetsCountdown, resetsAt
+        // Popover / header
+        case loadingUsageData, trend7Day, trend7DayTokens, noHistoryYet, weekAndDailyAvg, todayAt,
+             refreshingUsageData, refreshUsageData, partialEstimate, cacheRate, openWebDashboard, startingService
+        // Chart / usage
+        case noUsageYet, noUsageYetSentence, startSessionHint, tokensCount, input, output, cachedTokens,
+             ago30m, now, noModelUsageToday, model, type
+        // Menu bar tooltip / fetch status
+        case loadingUsageTooltip, tooltipToday, tooltipTodayCache, partialEstimateShort, partialUsage,
+             unableToFetchUsage
+        // Notifications
+        case quotaNotificationTitle, quotaNotificationBody
+        // Errors
+        case invalidApiUrl, httpError, nodeNotFound, daemonScriptNotFound, daemonTimeout
+    }
+
+    /// `t(key)` with `String(format:)` arguments for keys holding `%@` / `%d`.
+    static func t(_ key: Key, _ args: CVarArg...) -> String {
+        String(format: t(key), arguments: args)
+    }
+
+    /// Locale for every formatter that produces UI text.
+    static var locale: Locale { Locale(identifier: language.localeIdentifier) }
+
+    static var language: AppLanguage { SettingsStore.shared.language.resolved }
+
+    static func t(_ key: Key) -> String {
+        table(for: language)[key] ?? en[key] ?? key.rawValue
+    }
+
+    static func table(for language: AppLanguage) -> [Key: String] {
+        language == .zhHans ? zhHans : en
+    }
+
+    static let en: [Key: String] = [
+        .refresh: "Refresh", .refreshing: "Refreshing…", .dashboard: "Dashboard", .settings: "Settings",
+        .quit: "Quit", .copy: "Copy", .done: "Done", .cancel: "Cancel", .save: "Save", .close: "Close",
+        .loading: "Loading…", .retry: "Retry",
+        .languageSystem: "Match System", .language: "Language",
+        .appearance: "Appearance", .appearanceSystem: "Match System", .appearanceLight: "Light", .appearanceDark: "Dark",
+        .refreshInterval: "Refresh", .refresh10Min: "10 min", .refresh30Min: "30 min", .refresh1Hour: "1 hour (Low Power)",
+        .hourlyRangeToday: "Today", .hourlyRange3Hours: "Last 3 Hours", .hourlyRange15Min: "Last 15 Minutes",
+        .hourlyRangeTodayShort: "1D", .hourlyRange3HoursShort: "3H", .hourlyRange15MinutesShort: "15M",
+        .launchAtLogin: "Launch at Login", .lowQuotaNotifications: "Low-quota Notifications", .lowQuotaThreshold: "Low-quota Threshold",
+        .autoCheckUpdates: "Auto-check Updates", .checkForUpdates: "Check for Updates", .upToDate: "Up to date",
+        .codingPlan: "CODING PLAN", .usage: "USAGE", .activity: "ACTIVITY", .trend: "TREND",
+        .projects: "PROJECTS", .models: "MODELS", .sessions: "Sessions", .agents: "Agents",
+        .stale: "stale", .cached: "cached", .noCodingPlan: "No coding plan configured.", .noActiveLimits: "No active limits reported.",
+        .authFailed: "Authentication failed — check credentials", .providerUnavailable: "Provider unavailable right now",
+        .rateLimited: "Provider throttled the request", .timedOut: "Provider timed out", .malformedResponse: "Unexpected provider response",
+        .quotaHour: "1h", .quota5h: "5h", .quotaWeekly: "Wk",
+        .quitTokenDash: "Quit TokenDash", .editMenu: "Edit", .cut: "Cut", .copyAction: "Copy", .paste: "Paste", .selectAll: "Select All",
+        // Settings
+        .remove: "Remove", .general: "General", .dataSources: "Data Sources", .codingPlans: "Coding Plans", .notifications: "Notifications",
+        .aboutUpdates: "About & Updates", .backgroundRefresh: "Background Refresh", .codexDataPaths: "Codex Data Paths",
+        .apiCredentials: "API Credentials", .apiCredentialsConnected: "API Credentials · %d Connected",
+        .lowQuotaAlerts: "Low Quota Alerts", .alertThreshold: "Alert Threshold", .version: "Version %@",
+        .autoUpdateChecks: "Automatic Update Checks", .githubRepository: "GitHub Repository",
+        .configure: "Configure", .manage: "Manage", .on: "On", .off: "Off",
+        // Codex data sources sheet
+        .codexDataSourcesTitle: "Codex Data Sources",
+        .codexDataSourcesIntro: "Official Codex data is scanned by default. Add one or more custom Codex-compatible homes for non-official clients.",
+        .loadingSettings: "Loading settings…", .customPaths: "Custom paths",
+        .customPathsHint: "Multiple paths are supported: put one path per line. Each home should contain sessions/ or archived_sessions/; direct transcript folders also work.",
+        .resolvedSources: "Resolved sources", .pathsCount: "%d paths", .readable: "readable", .missing: "missing",
+        .sourceOfficial: "Official", .sourceEnvironment: "Environment", .sourceCustom: "Custom",
+        .savedRefreshing: "Saved. Dashboard data is refreshing.", .saving: "Saving…",
+        // Credential sheet
+        .codingPlanCredentials: "Coding Plan Credentials",
+        .credentialsIntro: "Keys are stored locally in ~/.tokendash/credentials.json and read by the local server only. They never leave your machine.",
+        .credentialsSaved: "Credentials verified and saved.", .removed: "Removed.", .validating: "Validating…",
+        .validationRejected: "The token was rejected. Check it and try again.",
+        .validationRateLimited: "The provider is rate-limiting validation. Try again shortly.",
+        .validationTimedOut: "Validation timed out. Check your connection and try again.",
+        .validationUnavailable: "The provider is currently unavailable.",
+        .validationMalformed: "The provider returned an unexpected response.",
+        .validationFailed: "Unable to validate this token.",
+        .hintGlm: "Zhipu / Z.ai plan token", .hintKimi: "Kimi access token", .hintMiniMax: "Subscription Key (sk-)",
+        // Coding plan table
+        .unavailable: "Unavailable", .resetsSoon: "resets soon", .resetsCountdown: "resets %@ · %@", .resetsAt: "resets %@",
+        // Popover / header
+        .loadingUsageData: "Loading usage data…", .trend7Day: "7-DAY TREND", .trend7DayTokens: "7-DAY TOKENS",
+        .noHistoryYet: "No history yet.", .weekAndDailyAvg: "%@ wk · %@/day", .todayAt: "Today · %@",
+        .refreshingUsageData: "Refreshing usage data…", .refreshUsageData: "Refresh usage data",
+        .partialEstimate: "Partial estimate", .cacheRate: "cache %@", .openWebDashboard: "Open web dashboard",
+        .startingService: "Starting service…",
+        // Chart / usage
+        .noUsageYet: "No usage yet", .noUsageYetSentence: "No usage yet.",
+        .startSessionHint: "Start a session to see your hourly breakdown.", .tokensCount: "%@ tokens",
+        .input: "Input", .output: "Output", .cachedTokens: "Cached", .ago30m: "30m ago", .now: "now",
+        .noModelUsageToday: "No model usage today.", .model: "Model", .type: "Type",
+        // Menu bar tooltip / fetch status
+        .loadingUsageTooltip: "TokenDash - loading usage data",
+        .tooltipToday: "TokenDash - %@ tokens today (%@)", .tooltipTodayCache: "TokenDash - %@ tokens today (%@) | cache: %@",
+        .partialEstimateShort: "partial estimate", .partialUsage: "Partial usage: %@ unavailable.",
+        .unableToFetchUsage: "Unable to fetch usage from any source. Retrying…",
+        // Notifications
+        .quotaNotificationTitle: "%@ quota at %d%%", .quotaNotificationBody: "%@ has crossed the %d%% threshold.",
+        // Errors
+        .invalidApiUrl: "Invalid API URL", .httpError: "HTTP error %d",
+        .nodeNotFound: "Node.js not found. Install Node.js to use TokenDash.",
+        .daemonScriptNotFound: "Daemon script not found in app bundle.",
+        .daemonTimeout: "Daemon did not start within 10 seconds.",
+    ]
+
+    static let zhHans: [Key: String] = [
+        .refresh: "刷新", .refreshing: "刷新中…", .dashboard: "仪表盘", .settings: "设置",
+        .quit: "退出", .copy: "复制", .done: "完成", .cancel: "取消", .save: "保存", .close: "关闭",
+        .loading: "加载中…", .retry: "重试",
+        .languageSystem: "跟随系统", .language: "语言",
+        .appearance: "外观", .appearanceSystem: "跟随系统", .appearanceLight: "浅色", .appearanceDark: "深色",
+        .refreshInterval: "刷新频率", .refresh10Min: "10 分钟", .refresh30Min: "30 分钟", .refresh1Hour: "1 小时（低功耗）",
+        .hourlyRangeToday: "今天", .hourlyRange3Hours: "最近 3 小时", .hourlyRange15Min: "最近 15 分钟",
+        .hourlyRangeTodayShort: "1天", .hourlyRange3HoursShort: "3时", .hourlyRange15MinutesShort: "15分",
+        .launchAtLogin: "登录时启动", .lowQuotaNotifications: "额度不足通知", .lowQuotaThreshold: "额度不足阈值",
+        .autoCheckUpdates: "自动检查更新", .checkForUpdates: "检查更新", .upToDate: "已是最新版本",
+        .codingPlan: "编程套餐", .usage: "用量", .activity: "活动", .trend: "趋势",
+        .projects: "项目", .models: "模型", .sessions: "会话", .agents: "Agent",
+        .stale: "已过期", .cached: "已缓存", .noCodingPlan: "未配置编程套餐。", .noActiveLimits: "无生效中的额度。",
+        .authFailed: "认证失败，请检查凭据", .providerUnavailable: "服务商暂时不可用",
+        .rateLimited: "服务商限流", .timedOut: "服务商响应超时", .malformedResponse: "服务商响应异常",
+        .quotaHour: "1小时", .quota5h: "5小时", .quotaWeekly: "周",
+        .quitTokenDash: "退出 TokenDash", .editMenu: "编辑", .cut: "剪切", .copyAction: "复制", .paste: "粘贴", .selectAll: "全选",
+        // Settings
+        .remove: "移除", .general: "通用", .dataSources: "数据源", .codingPlans: "编程套餐", .notifications: "通知",
+        .aboutUpdates: "关于与更新", .backgroundRefresh: "后台刷新", .codexDataPaths: "Codex 数据路径",
+        .apiCredentials: "API 凭据", .apiCredentialsConnected: "API 凭据 · 已连接 %d 个",
+        .lowQuotaAlerts: "额度不足提醒", .alertThreshold: "提醒阈值", .version: "版本 %@",
+        .autoUpdateChecks: "自动检查更新", .githubRepository: "GitHub 仓库",
+        .configure: "配置", .manage: "管理", .on: "打开", .off: "关闭",
+        // Codex data sources sheet
+        .codexDataSourcesTitle: "Codex 数据源",
+        .codexDataSourcesIntro: "默认已扫描官方 Codex 数据。可为非官方客户端添加一个或多个自定义 Codex 兼容目录。",
+        .loadingSettings: "加载设置中…", .customPaths: "自定义路径",
+        .customPathsHint: "支持多个路径，每行一个。每个目录应包含 sessions/ 或 archived_sessions/，也可直接填写会话记录文件夹。",
+        .resolvedSources: "生效的数据源", .pathsCount: "%d 个路径", .readable: "可读", .missing: "缺失",
+        .sourceOfficial: "官方", .sourceEnvironment: "环境变量", .sourceCustom: "自定义",
+        .savedRefreshing: "已保存，正在刷新数据。", .saving: "保存中…",
+        // Credential sheet
+        .codingPlanCredentials: "编程套餐凭据",
+        .credentialsIntro: "密钥保存在本地 ~/.tokendash/credentials.json，仅由本地服务读取，不会离开你的设备。",
+        .credentialsSaved: "凭据验证通过并已保存。", .removed: "已移除。", .validating: "验证中…",
+        .validationRejected: "Token 已被拒绝，请检查后重试。",
+        .validationRateLimited: "服务商限流，请稍后重试。",
+        .validationTimedOut: "验证超时，请检查网络后重试。",
+        .validationUnavailable: "服务商当前不可用。",
+        .validationMalformed: "服务商返回了异常响应。",
+        .validationFailed: "无法验证此 Token。",
+        .hintGlm: "智谱 / Z.ai 套餐 Token", .hintKimi: "Kimi 访问 Token", .hintMiniMax: "订阅密钥 (sk-)",
+        // Coding plan table
+        .unavailable: "不可用", .resetsSoon: "即将重置", .resetsCountdown: "%@重置 · %@", .resetsAt: "%@ 重置",
+        // Popover / header
+        .loadingUsageData: "正在加载用量数据…", .trend7Day: "7 天趋势", .trend7DayTokens: "7 天 Tokens",
+        .noHistoryYet: "暂无历史记录。", .weekAndDailyAvg: "%@ 周 · %@/天", .todayAt: "今天 · %@",
+        .refreshingUsageData: "正在刷新用量数据…", .refreshUsageData: "刷新用量数据",
+        .partialEstimate: "部分估算", .cacheRate: "缓存 %@", .openWebDashboard: "打开网页仪表盘",
+        .startingService: "正在启动服务…",
+        // Chart / usage
+        .noUsageYet: "暂无用量", .noUsageYetSentence: "暂无用量。",
+        .startSessionHint: "开始会话后可查看每小时用量。", .tokensCount: "%@ Tokens",
+        .input: "输入", .output: "输出", .cachedTokens: "已缓存", .ago30m: "30 分钟前", .now: "现在",
+        .noModelUsageToday: "今天暂无模型用量。", .model: "模型", .type: "类型",
+        // Menu bar tooltip / fetch status
+        .loadingUsageTooltip: "TokenDash - 正在加载用量数据",
+        .tooltipToday: "TokenDash - 今日 %@ Tokens（%@）", .tooltipTodayCache: "TokenDash - 今日 %@ Tokens（%@）| 缓存：%@",
+        .partialEstimateShort: "部分估算", .partialUsage: "部分用量：%@ 不可用。",
+        .unableToFetchUsage: "无法从任何数据源获取用量，正在重试…",
+        // Notifications
+        .quotaNotificationTitle: "%@ 额度已用 %d%%", .quotaNotificationBody: "%@ 已超过 %d%% 阈值。",
+        // Errors
+        .invalidApiUrl: "API 地址无效", .httpError: "HTTP 错误 %d",
+        .nodeNotFound: "未找到 Node.js，请安装 Node.js 后使用 TokenDash。",
+        .daemonScriptNotFound: "应用包中未找到守护进程脚本。",
+        .daemonTimeout: "守护进程未能在 10 秒内启动。",
+    ]
+}
+
+/// Chinese has no plural forms; English picks between the two.
+func pluralized(_ count: Int, one: String, many: String) -> String {
+    L10n.language == .zhHans ? many : (count == 1 ? one : many)
+}

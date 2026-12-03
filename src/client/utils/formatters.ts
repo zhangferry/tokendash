@@ -20,12 +20,21 @@ export function formatUSD(n: number): string {
   }).format(n);
 }
 
-export function formatDate(dateStr: string): string {
+/** "Dec 3" in English, "12月3日" in Chinese. */
+export function formatDate(dateStr: string, locale = 'en-US'): string {
   const date = new Date(dateStr);
-  return date.toLocaleDateString('en-US', {
+  return date.toLocaleDateString(locale, locale.startsWith('zh') ? { month: 'long', day: 'numeric' } : {
     month: 'short',
     day: 'numeric',
   });
+}
+
+export function formatTime(dateStr: string | number, locale = 'en-US'): string {
+  return new Date(dateStr).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+}
+
+export function formatDateTime(dateStr: string | number, locale = 'en-US'): string {
+  return new Date(dateStr).toLocaleString(locale);
 }
 
 export function formatPercent(n: number): string {

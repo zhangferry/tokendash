@@ -5,13 +5,21 @@ import {
   HOUR_RANGES,
   reaggregate,
   rangeBucketMinutes,
-  rangeShortLabel,
   startOfDay,
   startOfHour,
   type HourlyRange,
   type TimeBucket,
 } from '../aggregate.js';
+import type { TranslationKey } from '../../client/i18n/en.js';
+import { useI18n } from '../../client/i18n/I18nProvider.js';
 import { formatTokens } from '../format.js';
+
+/** Segment labels: Today / Last 3 Hours / Last 15 Minutes. */
+const RANGE_LABEL_KEYS: Record<HourlyRange, TranslationKey> = {
+  '1d': 'popover.range.today',
+  '3h': 'popover.range.3h',
+  '15m': 'popover.range.15m',
+};
 
 const WIDTH = 340;
 const HEIGHT = 110;
@@ -52,6 +60,7 @@ function smoothPath(points: Array<{ x: number; y: number }>): string {
 }
 
 export function ActivityChart({ base, realtime, range, onRangeChange }: ActivityChartProps) {
+  const { t } = useI18n();
   const [hovered, setHovered] = useState<number | null>(null);
   const now = new Date();
 
@@ -131,7 +140,7 @@ export function ActivityChart({ base, realtime, range, onRangeChange }: Activity
   return (
     <div className="section">
       <div className="section-head">
-        <span className="section-title">Activity</span>
+        <span className="section-title">{t('popover.activity.title')}</span>
         <div className="segmented">
           {HOUR_RANGES.map((option) => (
             <button
@@ -140,7 +149,7 @@ export function ActivityChart({ base, realtime, range, onRangeChange }: Activity
               className={range === option ? 'active' : ''}
               onClick={() => onRangeChange(option)}
             >
-              {rangeShortLabel(option)}
+              {t(RANGE_LABEL_KEYS[option])}
             </button>
           ))}
         </div>
@@ -148,8 +157,8 @@ export function ActivityChart({ base, realtime, range, onRangeChange }: Activity
 
       {empty ? (
         <div className="empty">
-          <div style={{ fontWeight: 600, color: 'color-mix(in srgb, var(--fg) 50%, transparent)' }}>No usage yet</div>
-          <div style={{ fontSize: 10, marginTop: 6 }}>Start a session to see your hourly breakdown.</div>
+          <div style={{ fontWeight: 600, color: 'color-mix(in srgb, var(--fg) 50%, transparent)' }}>{t('popover.activity.emptyTitle')}</div>
+          <div style={{ fontSize: 10, marginTop: 6 }}>{t('popover.activity.emptyBody')}</div>
         </div>
       ) : (
         <div className="chart">
@@ -238,7 +247,7 @@ export function ActivityChart({ base, realtime, range, onRangeChange }: Activity
               style={{ left: `${(xPos(hoveredBucket.start.getTime()) / WIDTH) * 100}%` }}
             >
               <span className="tooltip-meta">{hoverLabel(hoveredBucket, effectiveRange)}</span>
-              <span className="tooltip-value mono-num">{formatTokens(hoveredBucket.tokens)} tokens</span>
+              <span className="tooltip-value mono-num">{t('popover.common.tokens', { count: formatTokens(hoveredBucket.tokens) })}</span>
             </div>
           ) : null}
         </div>

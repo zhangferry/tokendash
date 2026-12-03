@@ -12,15 +12,20 @@ struct UsageSection: View {
     @Namespace private var selectorAnimation
 
     private enum Mode: String, CaseIterable, Identifiable {
-        case model = "Model"
-        case type = "Type"
-        var id: String { rawValue }
+        case model, type
+        var id: Self { self }
+        var label: String {
+            switch self {
+            case .model: return L10n.t(.model)
+            case .type: return L10n.t(.type)
+            }
+        }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("USAGE")
+                Text(L10n.t(.usage))
                     .font(.system(size: 11, weight: .semibold))
                     .tracking(0.5)
                     .foregroundStyle(Color.sectionTitleColor)
@@ -52,7 +57,7 @@ struct UsageSection: View {
                         mode = option
                     }
                 } label: {
-                    Text(option.rawValue)
+                    Text(option.label)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(mode == option ? Color.white : Color.secondaryLabel)
                         .padding(.horizontal, 11)
@@ -83,7 +88,7 @@ struct UsageSection: View {
 
     @ViewBuilder private var modelRows: some View {
         if models.isEmpty {
-            empty("No model usage today.")
+            empty(L10n.t(.noModelUsageToday))
         } else {
             let total = max(models.map(\.tokens).reduce(0, +), 1)
             VStack(spacing: 6) {
@@ -104,12 +109,12 @@ struct UsageSection: View {
             let cached = s.cacheReadTokens + s.cacheWriteTokens
             let total = max(s.inputTokens + s.outputTokens + cached, 1)
             VStack(spacing: 6) {
-                bar(color: .inputColor, label: "Input", value: formatTokens(s.inputTokens), pct: Double(s.inputTokens) / Double(total))
-                bar(color: .outputColor, label: "Output", value: formatTokens(s.outputTokens), pct: Double(s.outputTokens) / Double(total))
-                bar(color: .cachedColor, label: "Cached", value: formatTokens(cached), pct: Double(cached) / Double(total))
+                bar(color: .inputColor, label: L10n.t(.input), value: formatTokens(s.inputTokens), pct: Double(s.inputTokens) / Double(total))
+                bar(color: .outputColor, label: L10n.t(.output), value: formatTokens(s.outputTokens), pct: Double(s.outputTokens) / Double(total))
+                bar(color: .cachedColor, label: L10n.t(.cachedTokens), value: formatTokens(cached), pct: Double(cached) / Double(total))
             }
         } else {
-            empty("No usage yet.")
+            empty(L10n.t(.noUsageYetSentence))
         }
     }
 

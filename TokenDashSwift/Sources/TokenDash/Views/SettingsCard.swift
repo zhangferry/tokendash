@@ -86,7 +86,7 @@ struct ThemeSwitch: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityValue(isOn ? "On" : "Off")
+        .accessibilityValue(isOn ? L10n.t(.on) : L10n.t(.off))
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

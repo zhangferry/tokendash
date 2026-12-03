@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { useI18n } from '../../client/i18n/I18nProvider.js';
 import { formatPercent, formatTokens } from '../format.js';
 import type { ModelRow, TodaySummary } from '../types.js';
 
@@ -42,6 +43,7 @@ function Bar({ color, label, value, pct }: BarProps) {
 }
 
 export function UsageSection({ summary, models }: UsageSectionProps) {
+  const { t } = useI18n();
   const [mode, setMode] = useState<Mode>('model');
 
   const modelTotal = Math.max(
@@ -55,20 +57,20 @@ export function UsageSection({ summary, models }: UsageSectionProps) {
   return (
     <div className="section">
       <div className="section-head">
-        <span className="section-title">Usage</span>
+        <span className="section-title">{t('popover.usage.title')}</span>
         <div className="segmented">
           <button type="button" className={mode === 'model' ? 'active' : ''} onClick={() => setMode('model')}>
-            Model
+            {t('popover.usage.model')}
           </button>
           <button type="button" className={mode === 'type' ? 'active' : ''} onClick={() => setMode('type')}>
-            Type
+            {t('popover.usage.type')}
           </button>
         </div>
       </div>
 
       {mode === 'model' ? (
         models.length === 0 ? (
-          <div className="empty">No model usage today.</div>
+          <div className="empty">{t('popover.usage.noModelUsage')}</div>
         ) : (
           <div className="bar-rows">
             {models.map((row) => (
@@ -86,26 +88,26 @@ export function UsageSection({ summary, models }: UsageSectionProps) {
         <div className="bar-rows">
           <Bar
             color="var(--input-color)"
-            label="Input"
+            label={t('popover.usage.input')}
             value={formatTokens(summary.inputTokens)}
             pct={summary.inputTokens / typeTotal}
           />
           <Bar
             color="var(--output-color)"
-            label="Output"
+            label={t('popover.usage.output')}
             value={formatTokens(summary.outputTokens)}
             pct={summary.outputTokens / typeTotal}
           />
           <Bar
             color="var(--cached-color)"
-            label="Cached"
+            label={t('popover.usage.cached')}
             value={formatTokens(summary.cacheReadTokens)}
             pct={summary.cacheReadTokens / typeTotal}
           />
-          {(summary.cacheWriteTokens ?? 0) > 0 && <Bar color="var(--cached-color)" label="Cache write" value={formatTokens(summary.cacheWriteTokens ?? 0)} pct={(summary.cacheWriteTokens ?? 0) / typeTotal} />}
+          {(summary.cacheWriteTokens ?? 0) > 0 && <Bar color="var(--cached-color)" label={t('popover.usage.cacheWrite')} value={formatTokens(summary.cacheWriteTokens ?? 0)} pct={(summary.cacheWriteTokens ?? 0) / typeTotal} />}
         </div>
       ) : (
-        <div className="empty">No usage yet.</div>
+        <div className="empty">{t('popover.common.noUsageYet')}</div>
       )}
     </div>
   );

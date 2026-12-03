@@ -71,6 +71,15 @@ struct ProjectsResponse: Codable {
 
 struct AppSettingsResponse: Codable {
     let codex: CodexSettingsResponse
+    let billing: BillingSettings?
+}
+
+struct BillingSettings: Codable {
+    let exchangeRate: Double
+
+    enum CodingKeys: String, CodingKey {
+        case exchangeRate
+    }
 }
 
 struct CodexSettingsResponse: Codable {

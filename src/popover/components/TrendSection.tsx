@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { useI18n } from '../../client/i18n/I18nProvider.js';
 import { formatTokens, shortDate, weekdayShort } from '../format.js';
 import type { TrendPoint } from '../types.js';
 
@@ -8,6 +9,7 @@ interface TrendSectionProps {
 }
 
 export function TrendSection({ trend }: TrendSectionProps) {
+  const { locale, t } = useI18n();
   const [hovered, setHovered] = useState<string | null>(null);
 
   const weekTokens = trend.reduce((total, point) => total + point.tokens, 0);
@@ -19,14 +21,14 @@ export function TrendSection({ trend }: TrendSectionProps) {
   return (
     <div className="section">
       <div className="section-head">
-        <span className="section-title">7-Day Tokens</span>
+        <span className="section-title">{t('popover.trend.title')}</span>
         <span className="bar-pct mono-num" style={{ minWidth: 0, fontSize: 10, color: 'var(--secondary)' }}>
-          {formatTokens(weekTokens)} wk · {formatTokens(dailyAvg)}/day
+          {t('popover.trend.summary', { week: formatTokens(weekTokens), daily: formatTokens(dailyAvg) })}
         </span>
       </div>
 
       {trend.every((point) => point.tokens === 0) ? (
-        <div className="empty">No history yet.</div>
+        <div className="empty">{t('popover.trend.empty')}</div>
       ) : (
         <div className="trend" style={{ height: 54, position: 'relative' }}>
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 44, paddingTop: 8 }}>
@@ -66,7 +68,7 @@ export function TrendSection({ trend }: TrendSectionProps) {
                   whiteSpace: 'nowrap',
                 }}
               >
-                {weekdayShort(point.date)}
+                {weekdayShort(point.date, locale)}
               </span>
             ))}
           </div>
@@ -78,8 +80,8 @@ export function TrendSection({ trend }: TrendSectionProps) {
                 left: `${((trend.findIndex((point) => point.date === hoveredPoint.date) + 0.5) / trend.length) * 100}%`,
               }}
             >
-              <span className="tooltip-meta">{shortDate(hoveredPoint.date)}</span>
-              <span className="tooltip-value mono-num">{formatTokens(hoveredPoint.tokens)} tokens</span>
+              <span className="tooltip-meta">{shortDate(hoveredPoint.date, locale)}</span>
+              <span className="tooltip-value mono-num">{t('popover.common.tokens', { count: formatTokens(hoveredPoint.tokens) })}</span>
             </div>
           ) : null}
         </div>

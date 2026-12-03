@@ -65,7 +65,7 @@ struct PopoverView: View {
             HStack(spacing: 8) {
                 ProgressView()
                     .controlSize(.small)
-                Text("Loading usage data…")
+                Text(L10n.t(.loadingUsageData))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -73,13 +73,13 @@ struct PopoverView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 9)
 
-            loadingSection(title: "ACTIVITY", rows: 3, rowHeight: 18)
+            loadingSection(title: L10n.t(.activity), rows: 3, rowHeight: 18)
                 .sectionDivider()
-            loadingSection(title: "USAGE", rows: 3, rowHeight: 14)
+            loadingSection(title: L10n.t(.usage), rows: 3, rowHeight: 14)
                 .sectionDivider()
-            loadingSection(title: "7-DAY TREND", rows: 2, rowHeight: 16)
+            loadingSection(title: L10n.t(.trend7Day), rows: 2, rowHeight: 16)
                 .sectionDivider()
-            loadingSection(title: "CODING PLAN", rows: 2, rowHeight: 18)
+            loadingSection(title: L10n.t(.codingPlan), rows: 2, rowHeight: 18)
         }
     }
 

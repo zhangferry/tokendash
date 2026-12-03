@@ -3,14 +3,23 @@ import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { setPricingExchangeRate } from '../shared/modelPricing.js';
 
+export type AppLanguage = 'system' | 'en' | 'zh-CN';
+
 export interface AppSettings {
   billing?: { exchangeRate: number };
+  /** Shared desktop language so the macOS app, web dashboard and Tauri build agree. */
+  language?: AppLanguage;
   codex: {
     customDataPaths: string[];
   };
 }
 
+export function normalizeAppLanguage(value: unknown): AppLanguage {
+  return value === 'en' || value === 'zh-CN' ? value : 'system';
+}
+
 const DEFAULT_SETTINGS: AppSettings = {
+  language: 'system',
   codex: {
     customDataPaths: [],
   },
@@ -53,6 +62,7 @@ export function readAppSettings(): AppSettings {
     const raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<AppSettings>;
     return {
       billing: { exchangeRate: raw.billing?.exchangeRate ?? 6 },
+      language: normalizeAppLanguage(raw.language),
       codex: {
         customDataPaths: normalizeDataPathList(raw.codex?.customDataPaths ?? []),
       },
@@ -66,6 +76,7 @@ export function readAppSettings(): AppSettings {
 export function writeAppSettings(settings: AppSettings): AppSettings {
   const normalized: AppSettings = {
     billing: { exchangeRate: settings.billing?.exchangeRate ?? 6 },
+    language: normalizeAppLanguage(settings.language),
     codex: {
       customDataPaths: normalizeDataPathList(settings.codex.customDataPaths),
     },

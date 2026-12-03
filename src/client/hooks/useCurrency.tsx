@@ -1,6 +1,7 @@
-import { createContext, useContext, useMemo, useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useEffect, useState, type ReactNode } from 'react';
 import { fetchSettings } from '../api/client.js';
 import { setPricingExchangeRate } from '../../shared/modelPricing.js';
+import { useI18n } from '../i18n/I18nProvider.js';
 import { useLocalStorageState } from './useLocalStorageState.js';
 
 export type Currency = 'USD' | 'CNY';
@@ -8,6 +9,8 @@ export type Currency = 'USD' | 'CNY';
 interface CurrencyContextValue {
   currency: Currency;
   setCurrency: (c: Currency) => void;
+  /** 币种是否由用户显式选择（否则随语言推断）。 */
+  explicit: boolean;
   /** 每美元对应的人民币金额。 */
   exchangeRate: number;
   setExchangeRate: (r: number) => void;
@@ -18,17 +21,41 @@ interface CurrencyContextValue {
 
 const CurrencyContext = createContext<CurrencyContextValue | null>(null);
 
-function formatCNY(cny: number): string {
-  return '¥' + cny.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** 未显式选择币种时的推断规则：中文 ⇒ 人民币，英文 ⇒ 美元。 */
+export function defaultCurrencyFor(language: string): Currency {
+  return language.toLowerCase().startsWith('zh') ? 'CNY' : 'USD';
 }
 
-function formatUSDValue(usd: number): string {
-  return '$' + usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function readStoredCurrency(): Currency | null {
+  try {
+    const raw = window.localStorage.getItem(CURRENCY_STORAGE_KEY);
+    return raw === '"USD"' || raw === '"CNY"' ? (JSON.parse(raw) as Currency) : null;
+  } catch {
+    return null;
+  }
 }
+
+const CURRENCY_STORAGE_KEY = 'dashboard_currency';
 
 export function CurrencyProvider({ children }: { children: ReactNode }) {
-  const [currency, setCurrency] = useLocalStorageState<Currency>('dashboard_currency', 'USD');
+  const { language, locale } = useI18n();
+  const [explicitCurrency, setExplicitCurrency] = useState<Currency | null>(() => readStoredCurrency());
   const [exchangeRate, setExchangeRate] = useLocalStorageState<number>('dashboard_exchange_rate', 6);
+  const currency: Currency = explicitCurrency ?? defaultCurrencyFor(language);
+
+  const setCurrency = (next: Currency) => {
+    try {
+      window.localStorage.setItem(CURRENCY_STORAGE_KEY, JSON.stringify(next));
+    } catch (error) {
+      console.warn('Error persisting dashboard currency', error);
+    }
+    setExplicitCurrency(next);
+  };
+
+  const formatCNY = (cny: number) =>
+    '¥' + cny.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const formatUSDValue = (usd: number) =>
+    '$' + usd.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   useEffect(() => {
     void fetchSettings().then(settings => { if (settings.billing) setExchangeRate(settings.billing.exchangeRate); }).catch(error => console.error('Failed to load the billing exchange rate', error));
@@ -37,12 +64,13 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
   const value = useMemo<CurrencyContextValue>(() => ({
     currency,
     setCurrency,
+    explicit: explicitCurrency !== null,
     exchangeRate,
     setExchangeRate,
     symbol: currency === 'USD' ? '$' : '¥',
     formatCost: (usd: number) =>
       currency === 'USD' ? formatUSDValue(usd) : formatCNY(usd * exchangeRate),
-  }), [currency, exchangeRate, setCurrency, setExchangeRate]);
+  }), [currency, explicitCurrency, exchangeRate, locale, setExchangeRate]);
 
   return <CurrencyContext.Provider value={value}>{children}</CurrencyContext.Provider>;
 }

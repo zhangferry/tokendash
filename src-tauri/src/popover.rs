@@ -7,6 +7,7 @@
 use tauri::{AppHandle, Emitter, Manager, Position, Size, WebviewUrl, WebviewWindowBuilder};
 
 use crate::daemon::DaemonState;
+use crate::settings;
 
 pub const POPOVER_LABEL: &str = "popover";
 const POPOVER_WIDTH: f64 = 380.0;
@@ -21,7 +22,10 @@ const EDGE_MARGIN: f64 = 8.0;
 /// URL of the daemon-served popover page. `None` while the daemon is not ready.
 pub fn popover_url(app: &AppHandle) -> Option<tauri::Url> {
     let port = app.state::<DaemonState>().port()?;
-    tauri::Url::parse(&format!("http://127.0.0.1:{port}/menubar.html")).ok()
+    tauri::Url::parse(&settings::with_lang(&format!(
+        "http://127.0.0.1:{port}/menubar.html"
+    )))
+    .ok()
 }
 
 /// The dev server URL takes over in a source checkout: it serves the popover

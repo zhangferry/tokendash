@@ -31,7 +31,7 @@ final class SettingsStoreHourlyRangeTests: XCTestCase {
     }
 
     func testLabels() {
-        XCTAssertEqual(SettingsStore.HourlyRange.fifteenMinutes.label, "Last 15 Minutes")
+        XCTAssertEqual(SettingsStore.HourlyRange.fifteenMinutes.label, L10n.t(.hourlyRange15Min))
         XCTAssertEqual(SettingsStore.HourlyRange.threeHours.shortLabel, "3H")
         XCTAssertEqual(SettingsStore.HourlyRange.oneDay.shortLabel, "1D")
         XCTAssertEqual(SettingsStore.HourlyRange.fifteenMinutes.shortLabel, "15M")

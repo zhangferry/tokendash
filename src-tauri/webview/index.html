@@ -83,6 +83,38 @@
       const message = document.getElementById('message');
       const card = document.getElementById('card');
 
+      // The stub follows the desktop language setting; `system` mirrors the
+      // Rust rule (zh* → Chinese) with the webview locale standing in for LANG.
+      const STRINGS = {
+        en: {
+          starting: 'Starting local server',
+          wait: 'On first launch, TokenDash parses your usage history. Please wait.',
+          failed: 'Local server failed to start',
+          disconnected: 'Unable to connect to local server',
+        },
+        'zh-CN': {
+          starting: '正在启动本地服务',
+          wait: '首次启动时 TokenDash 会解析你的用量历史，请稍候。',
+          failed: '本地服务启动失败',
+          disconnected: '无法连接本地服务',
+        },
+      };
+      let t = STRINGS.en;
+      (async () => {
+        let setting = 'system';
+        try {
+          setting = (await window.__TAURI__.core.invoke('get_desktop_settings')).language || 'system';
+        } catch (_) {
+          /* Not hosted: keep the webview locale. */
+        }
+        const systemZh = (navigator.language || '').toLowerCase().startsWith('zh');
+        const language = setting === 'en' || setting === 'zh-CN' ? setting : systemZh ? 'zh-CN' : 'en';
+        t = STRINGS[language];
+        document.documentElement.lang = language;
+        title.textContent = t.starting;
+        message.textContent = t.wait;
+      })();
+
       async function poll() {
         try {
           const status = await window.__TAURI__.core.invoke('popover_status');
@@ -92,15 +124,15 @@
           }
           if (status.state === 'error') {
             card.classList.add('error');
-            title.textContent = 'Local server failed to start';
+            title.textContent = t.failed;
             message.textContent = status.message;
             return false;
           }
-          title.textContent = 'Starting local server';
-          message.textContent = status.message || 'On first launch, TokenDash parses your usage history. Please wait.';
+          title.textContent = t.starting;
+          message.textContent = status.message || t.wait;
           return true;
         } catch (error) {
-          title.textContent = 'Unable to connect to local server';
+          title.textContent = t.disconnected;
           message.textContent = String(error);
           return true;
         }

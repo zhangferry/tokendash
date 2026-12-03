@@ -1,5 +1,6 @@
 import type { BlocksResponse, DailyResponse } from '../shared/types.js';
 import type { QuotaCredentialValidation, QuotaProviderId, QuotaResponse } from '../server/quota/types.js';
+import { DEFAULT_EXCHANGE_RATE } from './format.js';
 
 /** Block granularities the daemon serves; the popover uses the shared 5m base plus 1m for the realtime tab. */
 export type BlockGranularity = '1m' | '5m';
@@ -56,6 +57,13 @@ export async function validateCredential(
     throw new Error(`${response.status} ${response.statusText}`);
   }
   return (await response.json()) as QuotaCredentialValidation;
+}
+
+/** Yuan per USD from the shared dashboard settings; the popover falls back to 6 when unset. */
+export async function getExchangeRate(): Promise<number> {
+  const settings = await getJson<{ billing?: { exchangeRate?: number } }>('/settings');
+  const rate = settings.billing?.exchangeRate;
+  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0 ? rate : DEFAULT_EXCHANGE_RATE;
 }
 
 /** Provider ids whose credentials the panel can edit; Claude and Codex use their own CLI auth. */

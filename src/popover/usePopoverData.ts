@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { translate, type Language } from '../client/i18n/index.js';
+import { useI18n } from '../client/i18n/I18nProvider.js';
 import type { BlocksResponse, DailyResponse } from '../shared/types.js';
 import type { QuotaSnapshot } from '../server/quota/types.js';
 import { getAgents, getBlocks, getDaily, getQuota } from './api.js';
@@ -139,6 +141,7 @@ export function evaluateLowQuota(
   quotas: QuotaSnapshot[],
   settings: DesktopSettings,
   alerted: Set<string>,
+  language: Language = 'en',
 ): Array<{ title: string; body: string }> {
   if (!settings.lowQuotaNotifications) return [];
   const messages: Array<{ title: string; body: string }> = [];
@@ -154,8 +157,12 @@ export function evaluateLowQuota(
       if (alerted.has(key)) continue;
       alerted.add(key);
       messages.push({
-        title: `${quota.displayName} quota low`,
-        body: `${window.label}: ${Math.round(window.usedPercent)}% used — ${Math.round(window.remainingPercent)}% left`,
+        title: translate(language, 'popover.notify.quotaLow', { provider: quota.displayName }),
+        body: translate(language, 'popover.notify.quotaBody', {
+          window: window.label,
+          used: Math.round(window.usedPercent),
+          remaining: Math.round(window.remainingPercent),
+        }),
       });
     }
   }
@@ -163,6 +170,7 @@ export function evaluateLowQuota(
 }
 
 export function usePopoverData(settings: DesktopSettings, range: HourlyRange, visible: boolean): PopoverData {
+  const { language, t } = useI18n();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -180,8 +188,10 @@ export function usePopoverData(settings: DesktopSettings, range: HourlyRange, vi
   const inFlightRef = useRef(false);
   const settingsRef = useRef(settings);
   const rangeRef = useRef(range);
+  const languageRef = useRef(language);
   settingsRef.current = settings;
   rangeRef.current = range;
+  languageRef.current = language;
 
   const load = useCallback(async (forceRefresh: boolean, forceQuota: boolean, record = true) => {
     if (inFlightRef.current) return;
@@ -194,7 +204,9 @@ export function usePopoverData(settings: DesktopSettings, range: HourlyRange, vi
 
       const { daily, blocks, sourceErrors } = await loadPopoverUsage(sources, forceRefresh);
       const derived = derivePopoverData(daily, blocks, new Date(), sourceErrors.length > 0);
-      setWarning(sourceErrors.length ? `Partial data: ${[...new Set(sourceErrors.map(error => error.agent))].join(', ')} unavailable` : null);
+      setWarning(sourceErrors.length
+        ? t('popover.warning.partialData', { agents: [...new Set(sourceErrors.map(error => error.agent))].join(', ') })
+        : null);
 
       // Stale-while-revalidate: a warm-up response without today's data must not
       // blank the chart the user is looking at.
@@ -221,7 +233,7 @@ export function usePopoverData(settings: DesktopSettings, range: HourlyRange, vi
     try {
       const response = await getQuota(forceQuota);
       setQuotas(response.providers);
-      for (const message of evaluateLowQuota(response.providers, settingsRef.current, alertedRef.current)) {
+      for (const message of evaluateLowQuota(response.providers, settingsRef.current, alertedRef.current, languageRef.current)) {
         void notify(message.title, message.body).catch(() => undefined);
       }
     } catch {
@@ -236,7 +248,9 @@ export function usePopoverData(settings: DesktopSettings, range: HourlyRange, vi
       sources.map((source) => getBlocks(source, '1m', false).catch(() => null)),
     );
     const present = responses.filter((response): response is BlocksResponse => response !== null);
-    if (present.length !== sources.length) setWarning(`Realtime data incomplete: ${sources.filter((_, index) => responses[index] === null).join(', ')} unavailable`);
+    if (present.length !== sources.length) {
+      setWarning(t('popover.warning.realtimeIncomplete', { agents: sources.filter((_, index) => responses[index] === null).join(', ') }));
+    }
     if (present.length === 0) return;
     const aggregation = aggregate(present, now, 1, realtimeWindow(now));
     if (!aggregation.granularityMatched) return;

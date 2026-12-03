@@ -16,13 +16,61 @@ use crate::usage::TodayTotals;
 
 const TRAY_ID: &str = "tokendash-tray";
 
+/// Localised menu labels, resolved from the persisted language setting (and
+/// refreshed when the panel changes it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayStrings {
+    pub open_panel: &'static str,
+    pub open_dashboard: &'static str,
+    pub refresh_now: &'static str,
+    pub launch_at_login: &'static str,
+    pub quit: &'static str,
+}
+
+/// English labels (also the fallback for unknown settings).
+pub const TRAY_STRINGS_EN: TrayStrings = TrayStrings {
+    open_panel: "Open Panel",
+    open_dashboard: "Open Dashboard",
+    refresh_now: "Refresh Now",
+    launch_at_login: "Launch at Login",
+    quit: "Quit TokenDash",
+};
+
+/// Simplified Chinese labels.
+pub const TRAY_STRINGS_ZH: TrayStrings = TrayStrings {
+    open_panel: "打开面板",
+    open_dashboard: "打开仪表盘",
+    refresh_now: "立即刷新",
+    launch_at_login: "登录时启动",
+    quit: "退出 TokenDash",
+};
+
+/// Picks the tray labels for a stored language choice. `system_is_zh` is the
+/// resolved process locale, so this stays pure and unit-testable.
+pub fn tray_strings(language: &str, system_is_zh: bool) -> TrayStrings {
+    match settings::resolve_language(language, system_is_zh) {
+        "zh-CN" => TRAY_STRINGS_ZH,
+        _ => TRAY_STRINGS_EN,
+    }
+}
+
+/// Labels for the menu as the user has configured the app right now.
+fn current_tray_strings() -> TrayStrings {
+    tray_strings(&settings::load().language, settings::system_is_zh())
+}
+
 /// Menu items that need their text or check state updated later on.
 pub struct TrayHandles {
     summary: MenuItem<Wry>,
     autostart: CheckMenuItem<Wry>,
+    toggle: MenuItem<Wry>,
+    dashboard: MenuItem<Wry>,
+    refresh: MenuItem<Wry>,
+    quit: MenuItem<Wry>,
 }
 
 pub fn install(app: &AppHandle) -> Result<(), String> {
+    let strings = current_tray_strings();
     let summary = MenuItem::with_id(
         app,
         "summary",
@@ -31,16 +79,16 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
         None::<&str>,
     )
     .map_err(|error| format!("Failed to create tray menu: {error}"))?;
-    let toggle = MenuItem::with_id(app, "toggle", "Open Panel", true, None::<&str>)
+    let toggle = MenuItem::with_id(app, "toggle", strings.open_panel, true, None::<&str>)
         .map_err(|error| format!("Failed to create tray menu: {error}"))?;
-    let dashboard = MenuItem::with_id(app, "dashboard", "Open Dashboard", true, None::<&str>)
+    let dashboard = MenuItem::with_id(app, "dashboard", strings.open_dashboard, true, None::<&str>)
         .map_err(|error| format!("Failed to create tray menu: {error}"))?;
-    let refresh = MenuItem::with_id(app, "refresh", "Refresh Now", true, None::<&str>)
+    let refresh = MenuItem::with_id(app, "refresh", strings.refresh_now, true, None::<&str>)
         .map_err(|error| format!("Failed to create tray menu: {error}"))?;
     let autostart = CheckMenuItem::with_id(
         app,
         "autostart",
-        "Launch at Login",
+        strings.launch_at_login,
         true,
         settings::is_autostart_enabled(),
         None::<&str>,
@@ -48,7 +96,7 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
     .map_err(|error| format!("Failed to create tray menu: {error}"))?;
     let separator = PredefinedMenuItem::separator(app)
         .map_err(|error| format!("Failed to create tray menu: {error}"))?;
-    let quit = MenuItem::with_id(app, "quit", "Quit TokenDash", true, None::<&str>)
+    let quit = MenuItem::with_id(app, "quit", strings.quit, true, None::<&str>)
         .map_err(|error| format!("Failed to create tray menu: {error}"))?;
 
     let menu = Menu::with_items(
@@ -62,6 +110,10 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
     app.manage(TrayHandles {
         summary: summary.clone(),
         autostart: autostart.clone(),
+        toggle: toggle.clone(),
+        dashboard: dashboard.clone(),
+        refresh: refresh.clone(),
+        quit: quit.clone(),
     });
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
@@ -145,6 +197,28 @@ pub fn show_usage_error(app: &AppHandle) {
     }
 }
 
+/// Rewrites the menu labels after the language setting changed in the panel.
+pub fn sync_language(app: &AppHandle) {
+    let strings = current_tray_strings();
+    let Some(handles) = app.try_state::<TrayHandles>() else {
+        return;
+    };
+    let items: [(&MenuItem<Wry>, &str); 4] = [
+        (&handles.toggle, strings.open_panel),
+        (&handles.dashboard, strings.open_dashboard),
+        (&handles.refresh, strings.refresh_now),
+        (&handles.quit, strings.quit),
+    ];
+    for (item, text) in items {
+        if let Err(error) = item.set_text(text) {
+            eprintln!("[tokendash] Failed to translate tray menu: {error}");
+        }
+    }
+    if let Err(error) = handles.autostart.set_text(strings.launch_at_login) {
+        eprintln!("[tokendash] Failed to translate tray menu: {error}");
+    }
+}
+
 pub fn sync_autostart(app: &AppHandle, enabled: bool) {
     if let Some(handles) = app.try_state::<TrayHandles>() {
         if let Err(error) = handles.autostart.set_checked(enabled) {
@@ -190,11 +264,40 @@ fn open_dashboard(app: &AppHandle) {
         let result = crate::daemon::ensure_started(&handle).await;
         match result {
             Ok(port) => {
-                if let Err(error) = open::that(format!("http://127.0.0.1:{port}/")) {
+                if let Err(error) = open::that(crate::dashboard_url(port)) {
                     eprintln!("[tokendash] Failed to open dashboard: {error}");
                 }
             }
             Err(error) => eprintln!("[tokendash] Dashboard unavailable: {error}"),
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explicit_language_wins_over_the_system_locale() {
+        assert_eq!(tray_strings("en", true), TRAY_STRINGS_EN);
+        assert_eq!(tray_strings("zh-CN", false), TRAY_STRINGS_ZH);
+    }
+
+    #[test]
+    fn system_choice_follows_the_process_locale() {
+        assert_eq!(tray_strings("system", true), TRAY_STRINGS_ZH);
+        assert_eq!(tray_strings("system", false), TRAY_STRINGS_EN);
+        // Both branches really are the Chinese labels, not just equal to themselves.
+        assert_eq!(TRAY_STRINGS_ZH.open_panel, "打开面板");
+        assert_eq!(TRAY_STRINGS_ZH.open_dashboard, "打开仪表盘");
+        assert_eq!(TRAY_STRINGS_ZH.refresh_now, "立即刷新");
+        assert_eq!(TRAY_STRINGS_ZH.launch_at_login, "登录时启动");
+        assert_eq!(TRAY_STRINGS_ZH.quit, "退出 TokenDash");
+    }
+
+    #[test]
+    fn unknown_language_falls_back_to_english() {
+        assert_eq!(tray_strings("", true), TRAY_STRINGS_EN);
+        assert_eq!(tray_strings("fr", true), TRAY_STRINGS_EN);
+    }
 }

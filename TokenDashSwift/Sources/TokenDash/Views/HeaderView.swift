@@ -23,7 +23,7 @@ struct HeaderView: View {
                         .foregroundStyle(Color.tertiaryLabel)
                 }
                 HStack(spacing: 5) {
-                    Text("Today · \(todayLabel())")
+                    Text(L10n.t(.todayAt, todayLabel()))
                     Button(action: onRefresh) {
                         HStack(spacing: 3) {
                             if isRefreshing {
@@ -37,7 +37,7 @@ struct HeaderView: View {
                     }
                     .buttonStyle(.plain)
                     .allowsHitTesting(!isRefreshing)
-                    .help(isRefreshing ? "Refreshing usage data…" : "Refresh usage data")
+                    .help(isRefreshing ? L10n.t(.refreshingUsageData) : L10n.t(.refreshUsageData))
                 }
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Color.secondaryLabel)
@@ -48,7 +48,7 @@ struct HeaderView: View {
             // Right: cost + cache badge
             VStack(alignment: .trailing, spacing: 6) {
                 if let s = summary {
-                    Text(s.costAvailable ? formatCost(s.cost) : "Partial estimate")
+                    Text(s.costAvailable ? formatCost(s.cost) : L10n.t(.partialEstimate))
                         .font(.system(size: 22, weight: .semibold, design: .default))
                         .minimumScaleFactor(0.65)
                         .lineLimit(1)
@@ -62,7 +62,7 @@ struct HeaderView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "clock")
                         .font(.system(size: 8, weight: .semibold))
-                    Text("cache \(formatPercent(cacheRate))")
+                    Text(L10n.t(.cacheRate, formatPercent(cacheRate)))
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .lineLimit(1)
                         .fixedSize()

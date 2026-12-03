@@ -10,6 +10,7 @@ import type { AgentsResponse } from '../api/client.js';
 import { useCcusageData } from '../hooks/useCcusageData.js';
 import { useLocalStorageState } from '../hooks/useLocalStorageState.js';
 import { formatDate, formatTokens, formatPercent, formatProjectName } from '../utils/formatters.js';
+import { useI18n } from '../i18n/I18nProvider.js';
 import { useCurrency } from '../hooks/useCurrency.js';
 import { cacheHitRate as calculateCacheHitRate } from '../utils/cacheCalculations.js';
 import { modelTokenMode, modelBreakdownTokens } from '../utils/modelAggregation.js';
@@ -25,11 +26,11 @@ import type { DailyEntry, MetricMode, ModelBreakdown } from '../../shared/types.
 const C = ['#4f46e5', '#10b981', '#f59e0b', '#ec4899', '#0ea5e9', '#8b5cf6', '#ef4444', '#14b8a6'];
 
 const TIME_RANGES = [
-  { key: 'today', label: 'Today', days: 1 },
-  { key: '7d', label: '7D', days: 7 },
-  { key: '30d', label: '30D', days: 30 },
-  { key: '60d', label: '60D', days: 60 },
-  { key: 'all', label: 'ALL', days: 0 },
+  { key: 'today', days: 1 },
+  { key: '7d', days: 7 },
+  { key: '30d', days: 30 },
+  { key: '60d', days: 60 },
+  { key: 'all', days: 0 },
 ] as const;
 
 type AgentId = 'all' | 'claude' | 'codex' | 'openclaw' | 'opencode' | 'pi' | 'deepseek' | 'antigravity';
@@ -111,10 +112,11 @@ function FilterTab({ options, value, onChange }: { options: readonly { key: stri
 }
 
 function ProjectSelect({ projects, value, onChange }: { projects: string[]; value: string; onChange: (v: string) => void }) {
+  const { t } = useI18n();
   return (
     <select value={value} onChange={e => onChange(e.target.value)}
       className="bg-white border border-stone-200 rounded-lg px-3 py-1.5 text-[12px] font-semibold text-stone-800 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 max-w-[220px]">
-      <option value="">All Projects</option>
+      <option value="">{t('nav.allProjects')}</option>
       {projects.map(p => <option key={p} value={p}>{formatProjectName(p, projects)}</option>)}
     </select>
   );
@@ -188,7 +190,10 @@ function filterProjectDaily(projects: Record<string, DailyEntry[]>, project: str
 
 /* ---- Main Dashboard ---- */
 
+const WEEKDAY_KEYS = ['common.weekday.sun', 'common.weekday.mon', 'common.weekday.tue', 'common.weekday.wed', 'common.weekday.thu', 'common.weekday.fri', 'common.weekday.sat'] as const;
+
 export function Dashboard() {
+  const { t, locale, language, setLanguage } = useI18n();
   const [agentsInfo, setAgentsInfo] = useState<AgentsResponse | null>(null);
   const [agentsLoading, setAgentsLoading] = useState(true);
 
@@ -264,7 +269,7 @@ export function Dashboard() {
 
   // 格式化上次更新时间（HH:mm:ss）
   const lastUpdatedStr = dailyData.lastUpdated
-    ? dailyData.lastUpdated.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    ? dailyData.lastUpdated.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     : null;
   const [selectedMetric, setMetric] = useLocalStorageState<MetricMode>('dashboard_metric', 'tokens');
   const metric = agent === 'antigravity' && selectedMetric === 'sessions' ? 'tokens' : selectedMetric;
@@ -396,7 +401,7 @@ export function Dashboard() {
 
   const sourceErrors = [...(dailyData.data?.sourceErrors ?? []), ...(projectsData.data?.sourceErrors ?? []), ...(blocksData.data?.sourceErrors ?? []), ...(analyticsData.data?.sourceErrors ?? [])].filter((error, index, all) => all.findIndex(other => other.agent === error.agent && other.message === error.message) === index);
   const costsIncomplete = !totals.costAvailable || sourceErrors.length > 0 || filterByTime(blocksData.data?.blocks ?? [], timeRange).some(block => block.costAvailable === false);
-  const formatDisplayedCost = (value: number, available = !costsIncomplete) => formatCost(value) + (available ? '' : ' (partial estimate)');
+  const formatDisplayedCost = (value: number, available = !costsIncomplete) => formatCost(value) + (available ? '' : t('dashboard.partialEstimate'));
 
   const activeDays = useMemo(() => filteredDaily.filter(d => d.totalTokens > 0).length, [filteredDaily]);
   // Avg daily code changes from analytics
@@ -444,7 +449,7 @@ export function Dashboard() {
   // Model trend data (per model per day)
   const modelTrendData = useMemo(() => {
     return filteredDaily.map(d => {
-      const entry: Record<string, string | number> = { date: formatDate(d.date) };
+      const entry: Record<string, string | number> = { date: formatDate(d.date, locale) };
       const tokenMode = modelTokenMode(d);
       for (const b of d.modelBreakdowns) {
         const name = shortModelName(b.modelName);
@@ -470,25 +475,25 @@ export function Dashboard() {
       })
       .filter(d => d.tokens > 0)
       .sort((a, b) => b.tokens - a.tokens);
-  }, [projectsData.data, timeRange]);
+  }, [projectsData.data, timeRange, locale]);
 
   // Cache trend data
   const cacheTrendData = useMemo(() => filteredDaily.map(d => ({
-    date: formatDate(d.date),
+    date: formatDate(d.date, locale),
     cacheRead: d.cacheReadTokens,
     input: d.inputTokens,
     hitRate: calculateCacheHitRate(d.cacheReadTokens, d.inputTokens),
-  })), [filteredDaily]);
+  })), [filteredDaily, locale]);
 
   // Output/Input trend data (for single project view)
   const outputInputTrend = useMemo(() => {
     return filteredDaily.map(d => ({
-      date: formatDate(d.date),
+      date: formatDate(d.date, locale),
       output: d.outputTokens,
       input: d.inputTokens,
       ratio: d.inputTokens > 0 ? (d.outputTokens / d.inputTokens) * 100 : 0,
     }));
-  }, [filteredDaily]);
+  }, [filteredDaily, locale]);
 
   // Heatmap Data (24h x 7days) — cutoff at day boundary, today only shows past hours
   const heatmapData = useMemo(() => {
@@ -571,7 +576,7 @@ export function Dashboard() {
   const renderAgentSwitcher = () => {
     const availableAgents = ['all', ...(agentsInfo?.available ?? []).filter(a => a in AGENT_CONFIG)];
     const currentIndex = Math.max(0, availableAgents.indexOf(agent));
-    const current = agent === 'all' ? { label: 'All Agents' } : AGENT_CONFIG[agent] || AGENT_CONFIG.claude;
+    const current = agent === 'all' ? { label: t('nav.allAgents') } : AGENT_CONFIG[agent] || AGENT_CONFIG.claude;
     const selectAt = (index: number) => {
       const next = availableAgents[index];
       if (next) handleAgentChange(next as AgentId);
@@ -591,9 +596,9 @@ export function Dashboard() {
           <i className={`h-1.5 w-1.5 rounded-full ${agent === 'codex' ? 'bg-sky-500' : agent === 'openclaw' ? 'bg-emerald-500' : 'bg-indigo-500'}`} />
           {current.label}<span className="ml-0.5 text-stone-400">⌄</span>
         </button>
-        {agentMenuOpen && <div role="menu" aria-label="Available agents" className="absolute right-0 top-[calc(100%+8px)] z-40 w-[196px] rounded-[10px] border border-stone-200/90 bg-white p-1.5 shadow-[0_12px_28px_rgba(41,37,36,.14)]">
+        {agentMenuOpen && <div role="menu" aria-label={t('nav.availableAgents')} className="absolute right-0 top-[calc(100%+8px)] z-40 w-[196px] rounded-[10px] border border-stone-200/90 bg-white p-1.5 shadow-[0_12px_28px_rgba(41,37,36,.14)]">
         {availableAgents.map((a) => {
-          const cfg = a === 'all' ? { label: 'All Agents' } : AGENT_CONFIG[a]!;
+          const cfg = a === 'all' ? { label: t('nav.allAgents') } : AGENT_CONFIG[a]!;
           const isActive = agent === a;
           return (
             <button
@@ -612,7 +617,7 @@ export function Dashboard() {
               className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-semibold transition-colors ${isActive ? 'bg-indigo-50 text-indigo-600' : 'text-stone-600 hover:bg-stone-50 hover:text-stone-800'}`}
             >
               <i className={`h-1.5 w-1.5 rounded-full ${a === 'codex' ? 'bg-sky-500' : a === 'openclaw' ? 'bg-emerald-500' : 'bg-indigo-500'}`} />
-              {cfg.label}{isActive && <span className="ml-auto font-mono text-[10px] text-stone-400">active</span>}
+              {cfg.label}{isActive && <span className="ml-auto font-mono text-[10px] text-stone-400">{t('nav.active')}</span>}
             </button>
           );
         })}
@@ -625,9 +630,9 @@ export function Dashboard() {
     <button
       type="button"
       onClick={() => setShowDataSourceSettings(true)}
-      title="Settings"
+      title={t('nav.settings')}
       className="flex items-center justify-center w-8 h-8 rounded-lg text-stone-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
-      aria-label="Settings"
+      aria-label={t('nav.settings')}
     >
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m9.75 3-.5 2a7.2 7.2 0 0 0-1.5.87l-2-.57L3.5 9.2 5 10.65a7.2 7.2 0 0 0 0 1.7L3.5 13.8l2.25 3.9 2-.57a7.2 7.2 0 0 0 1.5.87l.5 2h4.5l.5-2a7.2 7.2 0 0 0 1.5-.87l2 .57 2.25-3.9-1.5-1.45a7.2 7.2 0 0 0 0-1.7l1.5-1.45-2.25-3.9-2 .57A7.2 7.2 0 0 0 14.75 5l-.5-2h-4.5Z" /><circle cx="12" cy="11.5" r="3" strokeWidth={2} /></svg>
     </button>
@@ -655,7 +660,7 @@ export function Dashboard() {
             <button
               onClick={handleRefreshAll}
               disabled={dailyData.loading}
-              title="Refresh data"
+              title={t('nav.refreshData')}
               className="flex items-center justify-center w-8 h-8 rounded-lg text-stone-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors disabled:opacity-40"
             >
               <svg className={`w-4 h-4 ${dailyData.loading ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -685,7 +690,7 @@ export function Dashboard() {
           <button
             onClick={handleRefreshAll}
             disabled={dailyData.loading}
-            title="Refresh data"
+            title={t('nav.refreshData')}
             className="flex items-center justify-center w-8 h-8 rounded-lg text-stone-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors disabled:opacity-40"
           >
             <svg className={`w-4 h-4 ${dailyData.loading ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -711,19 +716,19 @@ export function Dashboard() {
           <div className="flex flex-col gap-1.5">
             <h1 className="text-3xl font-extrabold tracking-tight text-stone-900">TokenDash</h1>
             <p className="text-[14px] font-medium text-stone-500 leading-relaxed">
-              Monitor token consumption, costs, and cache efficiency for your AI coding assistants.
+              {t('dashboard.tagline')}
             </p>
           </div>
           <div className="flex items-center gap-3">
             {/* 自动刷新状态 + 手动刷新按钮 */}
             <div className="flex items-center gap-2">
               {lastUpdatedStr && (
-                <span className="text-[11px] font-medium text-stone-400">Updated {lastUpdatedStr}</span>
+                <span className="text-[11px] font-medium text-stone-400">{t('dashboard.updatedAt', { time: lastUpdatedStr })}</span>
               )}
               <button
                 onClick={handleRefreshAll}
                 disabled={dailyData.loading}
-                title="Refresh data (automatically every 60 seconds)"
+                title={t('nav.refreshDataAuto')}
                 className="flex items-center justify-center w-8 h-8 rounded-lg text-stone-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <svg className={`w-4 h-4 ${dailyData.loading ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -739,15 +744,15 @@ export function Dashboard() {
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-6 p-4 bg-white rounded-2xl border border-stone-200/50 shadow-sm w-fit">
             <div className="flex flex-col gap-2">
-              <span className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider">Time range</span>
-              <FilterTab options={TIME_RANGES} value={timeRange} onChange={v => setTimeRange(v as TimeRangeKey)} />
+              <span className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider">{t('nav.timeRange')}</span>
+              <FilterTab options={TIME_RANGES.map(range => ({ key: range.key, label: t(`nav.range.${range.key}` as const) }))} value={timeRange} onChange={v => setTimeRange(v as TimeRangeKey)} />
             </div>
 
             {projectList.length > 0 && (
               <>
                 <div className="w-px h-10 bg-stone-200/60 hidden sm:block"></div>
                 <div className="flex flex-col gap-2">
-                  <span className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider">Project</span>
+                  <span className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider">{t('nav.project')}</span>
                   <ProjectSelect projects={projectList} value={project} onChange={setProject} />
                 </div>
               </>
@@ -755,9 +760,9 @@ export function Dashboard() {
 
             <div className="w-px h-10 bg-stone-200/60 hidden sm:block"></div>
             <div className="flex flex-col gap-2">
-              <span className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider">Metric</span>
+              <span className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider">{t('nav.metric')}</span>
               <div className="flex items-center gap-1.5">
-                <FilterTab options={[{ key: 'tokens', label: 'Tokens' }, { key: 'usd', label: 'Cost' }, ...(agent === 'antigravity' ? [] : [{ key: 'sessions', label: 'Sessions' }])]} value={metric} onChange={v => setMetric(v as MetricMode)} />
+                <FilterTab options={[{ key: 'tokens', label: t('nav.tokens') }, { key: 'usd', label: t('nav.cost') }, ...(agent === 'antigravity' ? [] : [{ key: 'sessions', label: t('nav.sessions') }])]} value={metric} onChange={v => setMetric(v as MetricMode)} />
                 {!isTokens && modelAgg.length > 0 && (
                   <div className="relative">
                     <button
@@ -770,12 +775,12 @@ export function Dashboard() {
                       <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 z-50 w-[320px] bg-white rounded-xl shadow-[0_8px_30px_rgba(120,113,108,0.15)] border border-stone-200/60 p-4">
                         <div className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-white border-l border-t border-stone-200/60 rotate-45" />
                         <div className="flex items-center gap-2 mb-2">
-                          <a href={GO_PRICING_SOURCE} target="_blank" rel="noreferrer" className="text-[11px] font-bold text-indigo-600">Pricing reference · OpenCode Go</a>
+                          <a href={GO_PRICING_SOURCE} target="_blank" rel="noreferrer" className="text-[11px] font-bold text-indigo-600">{t('dashboard.pricingReference')}</a>
                         </div>
                         <div className="text-[10px] font-mono text-stone-400 bg-stone-50 rounded-lg px-2.5 py-1.5 mb-2.5 leading-relaxed">
-                          Cost = uncached input × input rate + cache reads × read rate + cache writes × write rate + output × output rate
+                          {t('dashboard.pricingFormula')}
                         </div>
-                        <div className="text-[10px] text-stone-400 mb-1.5 font-semibold">Per million tokens in the selected currency. Base rates are shown for tiered models.</div>
+                        <div className="text-[10px] text-stone-400 mb-1.5 font-semibold">{t('dashboard.pricingNote')}</div>
                         <div className="space-y-1">
                           {modelAgg.slice(0, 4).map((m, i) => {
                             const rawModel = filteredDaily.flatMap(day => day.modelBreakdowns).find(model => shortModelName(model.modelName) === m.name)?.modelName ?? m.name;
@@ -785,7 +790,7 @@ export function Dashboard() {
                               <div key={m.name} className="flex items-center gap-1.5 text-[10px]">
                                 <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: C[i % C.length] }} />
                                 <span className="font-semibold text-stone-600 w-20 truncate">{m.name}</span>
-                                <span className="text-stone-400 font-mono">{pricing ? 'Input ' + formatCost(pricing.input) + ' / Cache read ' + (pricing.cacheRead === undefined ? 'Unavailable' : formatCost(pricing.cacheRead)) + ' / Output ' + formatCost(pricing.output) : 'Price unavailable'}</span>
+                                <span className="text-stone-400 font-mono">{pricing ? t('dashboard.pricingLine', { input: formatCost(pricing.input), cacheRead: pricing.cacheRead === undefined ? t('common.unavailable') : formatCost(pricing.cacheRead), output: formatCost(pricing.output) }) : t('dashboard.priceUnavailable')}</span>
                               </div>
                             );
                           })}
@@ -799,50 +804,56 @@ export function Dashboard() {
 
             <div className="w-px h-10 bg-stone-200/60 hidden sm:block"></div>
             <div className="flex flex-col gap-2">
-              <span className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider">Currency</span>
+              <span className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider">{t('nav.currency')}</span>
               <div className="flex items-center gap-1.5">
                 <FilterTab options={[{ key: 'USD', label: '$ USD' }, { key: 'CNY', label: '¥ CNY' }]} value={currency} onChange={v => setCurrency(v as 'USD' | 'CNY')} />
 
               </div>
             </div>
+
+            <div className="w-px h-10 bg-stone-200/60 hidden sm:block"></div>
+            <div className="flex flex-col gap-2">
+              <span className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider">{t('nav.language')}</span>
+              <FilterTab options={[{ key: 'en', label: 'English' }, { key: 'zh-CN', label: '简体中文' }]} value={language} onChange={v => setLanguage(v as 'en' | 'zh-CN')} />
+            </div>
           </div>
         </div>
       </div>
 
-      {dailyData.error && dailyData.data && <p role="alert" className="mb-4 rounded-xl border border-amber-200/60 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">Usage refresh failed. Totals retain the last successful data and may be out of date. {dailyData.error}</p>}
-      {sourceErrors.length > 0 && <p role="status" className="mb-4 text-xs text-amber-700">Some sources could not be read. Totals are incomplete: {sourceErrors.map(error => `${AGENT_LABELS[error.agent] || error.agent}: ${error.message}`).join('; ')}</p>}
-      <p className="mb-4 text-xs text-stone-500">Costs are estimated by model name, regardless of provider. Go models use Go rates; other configured models use reference rates. These are not subscription charges. Cache savings use base rates.</p>
+      {dailyData.error && dailyData.data && <p role="alert" className="mb-4 rounded-xl border border-amber-200/60 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">{t('dashboard.refreshFailed', { error: dailyData.error })}</p>}
+      {sourceErrors.length > 0 && <p role="status" className="mb-4 text-xs text-amber-700">{t('dashboard.sourcesIncomplete', { errors: sourceErrors.map(error => `${AGENT_LABELS[error.agent] || error.agent}: ${error.message}`).join('; ') })}</p>}
+      <p className="mb-4 text-xs text-stone-500">{t('dashboard.costDisclaimer')}</p>
       {metric === 'sessions' ? (
         <SessionAnalyticsSection key={agent + ":" + project + ":" + timeRange} agent={agent} project={project} range={timeRange} refreshVersion={sessionRefreshVersion} />
       ) : <>
-      {agent === 'all' && <p className="mb-4 text-xs text-stone-500">Sources: {(agentsInfo?.available ?? []).map(source => AGENT_LABELS[source] || source).join(', ')}. Code changes and tool analytics include supported sources only.</p>}
+      {agent === 'all' && <p className="mb-4 text-xs text-stone-500">{t('dashboard.sourcesNote', { sources: (agentsInfo?.available ?? []).map(source => AGENT_LABELS[source] || source).join(', ') })}</p>}
       {/* KPI Row */}
       <div className={`grid grid-cols-2 ${avgDailyChanges === null ? 'md:grid-cols-4' : 'md:grid-cols-5'} gap-4 mb-6`}>
         <KPICard
-          label={isTokens ? 'Total tokens' : 'Total cost'}
+          label={isTokens ? t('dashboard.totalTokens') : t('dashboard.totalCost')}
           value={isTokens ? formatTokens(totals.totalTokens) : formatDisplayedCost(totals.totalCost)}
-          sub={isTokens && totals.estimatedTokens > 0 ? `≈ ${formatTokens(totals.estimatedTokens)} estimated` : undefined}
+          sub={isTokens && totals.estimatedTokens > 0 ? t('dashboard.estimatedSub', { tokens: formatTokens(totals.estimatedTokens) }) : undefined}
           accent
           insight={isTokens
             ? (totals.estimatedTokens > 0
-              ? 'Volume includes estimates for local models whose provider does not report usage.'
-              : 'The primary volume indicator for the selected period.')
-            : 'Estimated spend for the selected period.'}
+              ? t('dashboard.insightTotalTokensEstimated')
+              : t('dashboard.insightTotalTokens'))
+            : t('dashboard.insightTotalCost')}
         />
         <KPICard
-          label={isTokens ? 'Daily avg' : 'Daily avg cost'}
+          label={isTokens ? t('dashboard.dailyAvg') : t('dashboard.dailyAvgCost')}
           value={isTokens ? formatTokens(activeDays > 0 ? totals.totalTokens / activeDays : 0) : formatDisplayedCost(activeDays > 0 ? totals.totalCost / activeDays : 0)}
-          sub={`${activeDays} active day${activeDays === 1 ? '' : 's'}`}
-          insight={isTokens ? 'Baseline for typical daily volume.' : 'Baseline for typical daily spend.'}
+          sub={t(activeDays === 1 ? 'dashboard.activeDaysOne' : 'dashboard.activeDaysOther', { count: activeDays })}
+          insight={isTokens ? t('dashboard.insightDailyVolume') : t('dashboard.insightDailySpend')}
         />
-        {avgDailyChanges !== null && <KPICard label="Avg daily changes" value={avgDailyChanges.toLocaleString('en-US') + ' lines'} insight="Average lines changed per active day." />}
-        <KPICard label="Cache hit" value={formatPercent(cacheHitRate)} insight="Higher hit rate reduces cost." />
-        <KPICard label="Output/Input" value={formatPercent(outputRatio)} insight="Ratio of generation to context." />
+        {avgDailyChanges !== null && <KPICard label={t('dashboard.avgDailyChanges')} value={t('dashboard.linesCount', { count: avgDailyChanges.toLocaleString('en-US') })} insight={t('dashboard.insightAvgDailyChanges')} />}
+        <KPICard label={t('dashboard.cacheHit')} value={formatPercent(cacheHitRate)} insight={t('dashboard.insightCacheHit')} />
+        <KPICard label={t('dashboard.outputInput')} value={formatPercent(outputRatio)} insight={t('dashboard.insightOutputInput')} />
       </div>
 
       {/* Model Trend (bar) + Cache Efficiency */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-        <Panel title="Model trend" subtitle={isToday ? "Hourly breakdown from today's session blocks" : "Showing top 6 models to maintain readability"}>
+        <Panel title={t('dashboard.modelTrend')} subtitle={isToday ? t('dashboard.modelTrendHourly') : t('dashboard.modelTrendTop')}>
           <ResponsiveContainer width="100%" height={260}>
             <BarChart data={isToday ? hourlyModelTrendData : modelTrendData}>
               <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" vertical={false} />
@@ -857,20 +868,20 @@ export function Dashboard() {
           </ResponsiveContainer>
         </Panel>
 
-        <Panel title="Cache efficiency & savings">
+        <Panel title={t('dashboard.cacheEfficiency')}>
           <div className="flex items-center gap-6 mb-4 px-4 py-3 bg-emerald-50/50 rounded-xl border border-emerald-100/50">
             <div className="flex flex-col">
-              <span className="text-[11px] font-bold text-emerald-600/70 uppercase tracking-wider mb-0.5">Est. Cost Saved</span>
+              <span className="text-[11px] font-bold text-emerald-600/70 uppercase tracking-wider mb-0.5">{t('dashboard.estCostSaved')}</span>
               <span className="text-2xl font-black text-emerald-600 tracking-tight">{formatDisplayedCost(cacheSavings.costSaved)}</span>
             </div>
             <div className="w-px h-8 bg-emerald-200/50"></div>
             <div className="flex flex-col">
-              <span className="text-[11px] font-bold text-emerald-600/70 uppercase tracking-wider mb-0.5">Tokens Saved</span>
+              <span className="text-[11px] font-bold text-emerald-600/70 uppercase tracking-wider mb-0.5">{t('dashboard.tokensSaved')}</span>
               <span className="text-lg font-extrabold text-emerald-700/80 tracking-tight font-mono">{formatTokens(cacheSavings.tokensSaved)}</span>
             </div>
             <div className="w-px h-8 bg-emerald-200/50"></div>
             <div className="flex flex-col">
-              <span className="text-[11px] font-bold text-emerald-600/70 uppercase tracking-wider mb-0.5">Avg Hit Rate</span>
+              <span className="text-[11px] font-bold text-emerald-600/70 uppercase tracking-wider mb-0.5">{t('dashboard.avgHitRate')}</span>
               <span className="text-lg font-extrabold text-emerald-700/80 tracking-tight font-mono">{formatPercent(cacheSavings.hitRate)}</span>
             </div>
           </div>
@@ -882,8 +893,8 @@ export function Dashboard() {
               <YAxis yAxisId="right" orientation="right" tick={{ fill: '#78716c', fontSize: 10 }} axisLine={false} tickLine={false} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
               <Tooltip content={<TooltipBox />} />
               <Legend wrapperStyle={{ fontSize: 11, paddingTop: 8 }} />
-              <Area yAxisId="left" type="monotone" dataKey="cacheRead" stroke={C[5]} fill={C[5]} fillOpacity={0.08} name="Cache Read" strokeWidth={1.5} />
-              <Line yAxisId="right" type="monotone" dataKey="hitRate" stroke={C[3]} strokeWidth={2} dot={false} name="Hit Rate (%)" />
+              <Area yAxisId="left" type="monotone" dataKey="cacheRead" stroke={C[5]} fill={C[5]} fillOpacity={0.08} name={t('dashboard.cacheRead')} strokeWidth={1.5} />
+              <Line yAxisId="right" type="monotone" dataKey="hitRate" stroke={C[3]} strokeWidth={2} dot={false} name={t('dashboard.hitRate')} />
             </ComposedChart>
           </ResponsiveContainer>
         </Panel>
@@ -893,15 +904,15 @@ export function Dashboard() {
       {(projectsData.error || blocksData.error) && (
         <div className="mb-4 rounded-xl bg-amber-50 border border-amber-200/60 px-4 py-2.5 flex items-center gap-2 text-[12px] text-amber-700 font-medium">
           <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
-          {projectsData.error && <span>Projects data unavailable</span>}
+          {projectsData.error && <span>{t('dashboard.projectsUnavailable')}</span>}
           {projectsData.error && blocksData.error && <span className="text-amber-400">·</span>}
-          {blocksData.error && <span>Session data unavailable</span>}
+          {blocksData.error && <span>{t('dashboard.sessionsUnavailable')}</span>}
         </div>
       )}
 
       {/* Model Distribution + Project Distribution */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-        <Panel title="Model distribution" subtitle="Ranked by total volume">
+        <Panel title={t('dashboard.modelDistribution')} subtitle={t('dashboard.rankedByVolume')}>
           <ResponsiveContainer width="100%" height={260}>
             <PieChart margin={{ left: 0, right: 0, top: 0, bottom: 0 }}>
               <Pie
@@ -926,14 +937,14 @@ export function Dashboard() {
 
         {!project ? (
           projectsData.loading && !projectsData.data ? (
-            <Panel title="Project distribution">
+            <Panel title={t('dashboard.projectDistribution')}>
               <div className="flex items-center justify-center h-64 text-stone-400 text-[13px]">
                 <svg className="animate-spin w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
-                Loading project data...
+                {t('dashboard.loadingProjectData')}
               </div>
             </Panel>
           ) : (
-            <Panel title="Project distribution" subtitle={`Top 8 projects by ${isTokens ? 'tokens' : 'cost'}`}>
+            <Panel title={t('dashboard.projectDistribution')} subtitle={t('dashboard.topProjects', { metric: t(isTokens ? 'dashboard.metricTokens' : 'dashboard.metricCost') })}>
               <ResponsiveContainer width="100%" height={280}>
                 <BarChart data={projectPieData.slice(0, 8)} layout="vertical" margin={{ left: 8, right: 8, top: 0, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" horizontal={false} />
@@ -950,7 +961,7 @@ export function Dashboard() {
             </Panel>
           )
         ) : project ? (
-          <Panel title="Output / Input ratio" subtitle="Daily generation vs context ratio">
+          <Panel title={t('dashboard.outputInputRatio')} subtitle={t('dashboard.outputInputSubtitle')}>
             <ResponsiveContainer width="100%" height={280}>
               <LineChart data={outputInputTrend}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" vertical={false} />
@@ -959,9 +970,9 @@ export function Dashboard() {
                 <YAxis yAxisId="ratio" orientation="right" tick={{ fill: '#78716c', fontSize: 10 }} axisLine={false} tickLine={false} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
                 <Tooltip content={<TooltipBox />} />
                 <Legend wrapperStyle={{ fontSize: 11, paddingTop: 12 }} />
-                <Line yAxisId="tokens" type="monotone" dataKey="output" stroke={C[1]} strokeWidth={2} dot={false} name="Output" />
-                <Line yAxisId="tokens" type="monotone" dataKey="input" stroke={C[0]} strokeWidth={2} dot={false} name="Input" />
-                <Line yAxisId="ratio" type="monotone" dataKey="ratio" stroke={C[3]} strokeWidth={2} strokeDasharray="4 2" dot={false} name="Ratio (%)" />
+                <Line yAxisId="tokens" type="monotone" dataKey="output" stroke={C[1]} strokeWidth={2} dot={false} name={t('dashboard.output')} />
+                <Line yAxisId="tokens" type="monotone" dataKey="input" stroke={C[0]} strokeWidth={2} dot={false} name={t('dashboard.input')} />
+                <Line yAxisId="ratio" type="monotone" dataKey="ratio" stroke={C[3]} strokeWidth={2} strokeDasharray="4 2" dot={false} name={t('dashboard.ratio')} />
               </LineChart>
             </ResponsiveContainer>
           </Panel>
@@ -970,19 +981,19 @@ export function Dashboard() {
 
       {/* 24-Hour Activity Heatmap */}
       <div className="mb-4">
-        <Panel title="24-Hour Activity Heatmap" subtitle={isToday ? "Today's hourly activity distribution" : "Activity distribution by hour and day of week"}>
+        <Panel title={t('dashboard.heatmapTitle')} subtitle={isToday ? t('dashboard.heatmapToday') : t('dashboard.heatmapWeek')}>
           {blocksData.loading && !blocksData.data ? (
             <div className="flex items-center justify-center h-48 text-stone-400 text-[13px]">
               <svg className="animate-spin w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
-              Loading session data...
+              {t('dashboard.loadingSessionData')}
             </div>
           ) : heatmapData ? (
             <div className="flex flex-col w-full pt-1 pb-2">
               <div className="flex w-full gap-2">
                 <div className="w-8 shrink-0 flex flex-col justify-around text-[10px] font-medium text-stone-400 pt-0.5 pb-0.5">
                   {isToday
-                    ? <div className="h-[44px] flex items-center justify-center rounded bg-stone-800 text-white font-bold text-[9px]">Today</div>
-                    : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => <div key={d} className={`h-[22px] flex items-center justify-center rounded ${i === new Date().getDay() ? 'bg-stone-800 text-white font-bold' : ''}`}>{d}</div>)
+                    ? <div className="h-[44px] flex items-center justify-center rounded bg-stone-800 text-white font-bold text-[9px]">{t('common.today')}</div>
+                    : WEEKDAY_KEYS.map((key, i) => <div key={key} className={`h-[22px] flex items-center justify-center rounded ${i === new Date().getDay() ? 'bg-stone-800 text-white font-bold' : ''}`}>{t(key)}</div>)
                   }
                 </div>
                 <div className="flex-1 flex flex-col gap-1">
@@ -998,7 +1009,7 @@ export function Dashboard() {
                           >
                             {val > 0 && (
                               <div className="absolute opacity-0 group-hover:opacity-100 z-20 bg-stone-900 text-white text-[10px] px-2 py-1 rounded bottom-full mb-1.5 left-1/2 -translate-x-1/2 pointer-events-none whitespace-nowrap shadow-lg font-mono">
-                                {hourIdx}:00 - {isTokens ? formatTokens(val) + ' tokens' : formatDisplayedCost(val)}
+                                {t('dashboard.hourValue', { hour: hourIdx, value: isTokens ? t('dashboard.tokensCount', { count: formatTokens(val) }) : formatDisplayedCost(val) })}
                               </div>
                             )}
                           </div>
@@ -1015,7 +1026,7 @@ export function Dashboard() {
               </div>
             </div>
           ) : (
-            <div className="h-48 flex items-center justify-center text-stone-400 text-sm">No session data available</div>
+            <div className="h-48 flex items-center justify-center text-stone-400 text-sm">{t('dashboard.noSessionData')}</div>
           )}
         </Panel>
       </div>
@@ -1026,28 +1037,28 @@ export function Dashboard() {
       )}
 
       {/* Daily Detail Table */}
-      <Panel title="Daily detail" subtitle="Recent 30 days of usage breakdown">
+      <Panel title={t('dashboard.dailyDetail')} subtitle={t('dashboard.dailyDetailSubtitle')}>
         <div className="overflow-x-auto">
           <table className="w-full text-[11px] whitespace-nowrap">
             <thead>
               <tr className="border-b border-stone-200">
-                <th className="text-left py-3 px-4 text-stone-400 font-semibold text-[10px]">Date</th>
-                <th className="text-right py-3 px-4 text-stone-400 font-semibold text-[10px]">Input</th>
-                <th className="text-right py-3 px-4 text-stone-400 font-semibold text-[10px]">Output</th>
-                <th className="text-right py-3 px-4 text-stone-400 font-semibold text-[10px]">Cache read</th>
-                <th className="text-right py-3 px-4 text-stone-600 font-semibold text-[10px]">Total tokens</th>
-                <th className="text-right py-3 px-4 text-stone-400 font-semibold text-[10px]">Cost</th>
-                <th className="text-left py-3 px-4 text-stone-400 font-semibold text-[10px]">Models</th>
+                <th className="text-left py-3 px-4 text-stone-400 font-semibold text-[10px]">{t('common.date')}</th>
+                <th className="text-right py-3 px-4 text-stone-400 font-semibold text-[10px]">{t('common.input')}</th>
+                <th className="text-right py-3 px-4 text-stone-400 font-semibold text-[10px]">{t('common.output')}</th>
+                <th className="text-right py-3 px-4 text-stone-400 font-semibold text-[10px]">{t('common.cacheRead')}</th>
+                <th className="text-right py-3 px-4 text-stone-600 font-semibold text-[10px]">{t('dashboard.totalTokens')}</th>
+                <th className="text-right py-3 px-4 text-stone-400 font-semibold text-[10px]">{t('nav.cost')}</th>
+                <th className="text-left py-3 px-4 text-stone-400 font-semibold text-[10px]">{t('nav.models')}</th>
               </tr>
             </thead>
             <tbody>
               {[...filteredDaily].reverse().slice(0, 30).map(d => (
                 <tr key={d.date} className="border-b border-stone-100 hover:bg-stone-50/60 transition-colors">
-                  <td className="py-2.5 px-4 text-stone-800 font-semibold">{formatDate(d.date)}</td>
+                  <td className="py-2.5 px-4 text-stone-800 font-semibold">{formatDate(d.date, locale)}</td>
                   <td className="py-2.5 px-4 text-right font-mono text-stone-500">{formatTokens(d.inputTokens)}</td>
                   <td className="py-2.5 px-4 text-right font-mono text-stone-500">{formatTokens(d.outputTokens)}</td>
                   <td className="py-2.5 px-4 text-right font-mono text-indigo-500/70">{formatTokens(d.cacheReadTokens)}</td>
-                  <td className="py-2.5 px-4 text-right font-mono font-semibold text-indigo-600" title={d.estimatedTokens > 0 ? `Includes ${formatTokens(d.estimatedTokens)} estimated (provider did not report usage)` : undefined}>{formatTokens(d.totalTokens)}{d.estimatedTokens > 0 ? ' ≈' : ''}</td>
+                  <td className="py-2.5 px-4 text-right font-mono font-semibold text-indigo-600" title={d.estimatedTokens > 0 ? t('dashboard.includesEstimated', { tokens: formatTokens(d.estimatedTokens) }) : undefined}>{formatTokens(d.totalTokens)}{d.estimatedTokens > 0 ? ' ≈' : ''}</td>
                   <td className="py-2.5 px-4 text-right font-mono font-medium text-stone-600 bg-stone-50/40">{formatDisplayedCost(d.totalCost, d.costAvailable !== false && !sourceErrors.length)}</td>
                   <td className="py-2.5 px-4 text-stone-500 font-medium truncate max-w-[200px]">{d.modelsUsed.map(shortModelName).join(', ')}</td>
                 </tr>

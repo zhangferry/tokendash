@@ -153,6 +153,8 @@ export interface CodexSettingsResponse {
 
 export interface AppSettingsResponse {
   billing?: { exchangeRate: number };
+  /** Shared desktop language: system (follow OS) | en | zh-CN. */
+  language?: 'system' | 'en' | 'zh-CN';
   codex: CodexSettingsResponse;
 }
 

@@ -14,9 +14,9 @@ import SwiftUI
         var id: Double { rawValue }
         var label: String {
             switch self {
-            case .tenMinutes: return "10 min"
-            case .thirtyMinutes: return "30 min"
-            case .oneHour: return "1 hour (Low Power)"
+            case .tenMinutes: return L10n.t(.refresh10Min)
+            case .thirtyMinutes: return L10n.t(.refresh30Min)
+            case .oneHour: return L10n.t(.refresh1Hour)
             }
         }
     }
@@ -27,9 +27,9 @@ import SwiftUI
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .system: return "Match System"
-            case .light: return "Light"
-            case .dark: return "Dark"
+            case .system: return L10n.t(.appearanceSystem)
+            case .light: return L10n.t(.appearanceLight)
+            case .dark: return L10n.t(.appearanceDark)
             }
         }
     }
@@ -40,17 +40,17 @@ import SwiftUI
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .oneDay: return "Today"
-            case .threeHours: return "Last 3 Hours"
-            case .fifteenMinutes: return "Last 15 Minutes"
+            case .oneDay: return L10n.t(.hourlyRangeToday)
+            case .threeHours: return L10n.t(.hourlyRange3Hours)
+            case .fifteenMinutes: return L10n.t(.hourlyRange15Min)
             }
         }
         /// Compact tab label for the chart header.
         var shortLabel: String {
             switch self {
-            case .oneDay: return "1D"
-            case .threeHours: return "3H"
-            case .fifteenMinutes: return "15M"
+            case .oneDay: return L10n.t(.hourlyRangeTodayShort)
+            case .threeHours: return L10n.t(.hourlyRange3HoursShort)
+            case .fifteenMinutes: return L10n.t(.hourlyRange15MinutesShort)
             }
         }
         var bucketMinutes: Int {
@@ -91,6 +91,32 @@ import SwiftUI
     var autoCheckUpdates: Bool {
         didSet { defaults.set(autoCheckUpdates, forKey: Keys.autoCheckUpdates) }
     }
+    /// UI language (system / English / 简体中文). Read through `L10n.t`.
+    var language: AppLanguage {
+        didSet {
+            defaults.set(language.rawValue, forKey: Keys.language)
+            guard oldValue != language else { return }
+            NotificationCenter.default.post(name: Self.languageDidChangeNotification, object: self)
+        }
+    }
+    /// USD → CNY rate from the daemon's `billing.exchangeRate`. Not persisted;
+    /// falls back to 6 until the daemon reports one.
+    var exchangeRate: Double = 6
+
+    /// Language changes are rare; AppKit's main menu is built once, so it
+    /// listens for this and rebuilds.
+    static let languageDidChangeNotification = Notification.Name("TokenDash.languageDidChange")
+
+    /// Chinese users see CNY by default; the display currency follows the
+    /// language (the web dashboard applies the same rule).
+    var effectiveCurrency: Currency {
+        language.resolved == .zhHans ? .cny : .usd
+    }
+
+    enum Currency {
+        case usd, cny
+        var symbol: String { self == .cny ? "¥" : "$" }
+    }
 
     private let defaults = UserDefaults.standard
 
@@ -101,6 +127,7 @@ import SwiftUI
         static let lowQuotaThreshold = "settings.lowQuotaThreshold"
         static let autoCheckUpdates = "settings.autoCheckUpdates"
         static let hourlyRange = "settings.hourlyRange"
+        static let language = "settings.language"
     }
 
     private init() {
@@ -118,5 +145,6 @@ import SwiftUI
         self.lowQuotaNotificationsEnabled = d.object(forKey: Keys.lowQuotaNotif) as? Bool ?? true
         self.lowQuotaThreshold = d.object(forKey: Keys.lowQuotaThreshold) as? Int ?? 80
         self.autoCheckUpdates = d.object(forKey: Keys.autoCheckUpdates) as? Bool ?? true
+        self.language = AppLanguage(rawValue: d.string(forKey: Keys.language) ?? "") ?? .system
     }
 }

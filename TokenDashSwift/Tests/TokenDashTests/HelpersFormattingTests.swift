@@ -25,4 +25,14 @@ final class HelpersFormattingTests: XCTestCase {
             of: #"^on (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}$"#,
             options: .regularExpression))
     }
+
+    func testChineseDateAndDimensionLabels() {
+        let zh = Locale(identifier: AppLanguage.zhHans.localeIdentifier)
+        XCTAssertEqual(weekdayShort("2026-11-05", locale: zh), "周四")
+        XCTAssertEqual(shortDate("2026-12-03", locale: zh), "12月3日")
+        XCTAssertEqual(CodingPlanSection.dimensionTitle(60, language: .zhHans), "1小时")
+        XCTAssertEqual(CodingPlanSection.dimensionTitle(43200, language: .zhHans), "30天")
+        XCTAssertEqual(CodingPlanSection.dimensionTitle(10080, language: .zhHans), "周")
+        XCTAssertEqual(formatResetCountdown(ISO8601DateFormatter().string(from: Date().addingTimeInterval(133 * 60 + 30)), language: .zhHans), "2h 13m 后")
+    }
 }

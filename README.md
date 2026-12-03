@@ -95,6 +95,7 @@ On macOS the menu bar, and on Ubuntu the system tray, keep the information you c
 - Coding-plan usage with reset countdowns
 - Configurable low-quota notifications
 - Launch at login, light/dark appearance (automatic update checks on macOS)
+- English or 简体中文, following macOS by default and switchable in Settings
 
 <p align="center">
   <img src="resources/product_menu.png" width="420" alt="TokenDash macOS menu bar popover">
@@ -112,6 +113,7 @@ Open the full dashboard when you want to investigate a spike or understand longe
 - Daily trends and session-level breakdowns
 - Code change, tool call, and productivity analytics where supported
 - Persistent agent, project, time-range, and metric filters
+- English or 简体中文 (follows the browser, or the desktop app's language); Chinese shows costs in CNY at the configured exchange rate
 
 ![TokenDash web analytics dashboard](resources/product_screenshoot.png)
 

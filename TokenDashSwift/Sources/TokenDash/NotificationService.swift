@@ -54,8 +54,8 @@ import Foundation
                 if window.usedPercent >= threshold {
                     if !alertedKeys.contains(key) {
                         alertedKeys.insert(key)
-                        fire(title: "\(quota.displayName) quota at \(Int(window.usedPercent.rounded()))%",
-                             body: "\(window.label) has crossed the \(threshold)% threshold.",
+                        fire(title: L10n.t(.quotaNotificationTitle, quota.displayName, Int(window.usedPercent.rounded())),
+                             body: L10n.t(.quotaNotificationBody, window.label, Int(threshold)),
                              identifier: "tokendash.quota.\(key)")
                     }
                 } else {

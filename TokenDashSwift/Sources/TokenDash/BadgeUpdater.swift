@@ -97,6 +97,35 @@ import AppKit
         self.state.daemonPort = port
         self.state.isDaemonReady = true
         self.state.errorMessage = nil
+        syncExchangeRate()
+    }
+
+    /// Pull the daemon's USD→CNY rate once per port so CNY cost labels use the
+    /// configured value instead of the default. Fire-and-forget; failure keeps
+    /// the current rate.
+    /// Mirror the language choice into the daemon's shared settings (best effort).
+    func persistLanguage() {
+        guard let api = apiClient else { return }
+        let tag = SettingsStore.shared.language == .system ? "system" : SettingsStore.shared.language.webTag
+        Task { @MainActor in
+            do { try await api.updateLanguage(tag) } catch {
+                NSLog("[TokenDash] language save failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func syncExchangeRate() {
+        guard let api = apiClient else { return }
+        Task { @MainActor in
+            do {
+                let settings = try await api.getSettings()
+                if let rate = settings.billing?.exchangeRate, rate > 0 {
+                    SettingsStore.shared.exchangeRate = rate
+                }
+            } catch {
+                NSLog("[TokenDash] exchange rate fetch failed: \(error.localizedDescription)")
+            }
+        }
     }
 
     // MARK: - Mode state machine
@@ -311,8 +340,8 @@ import AppKit
 
             let tokenStr = formatTokens(totalTokens)
             self.state.badgeImage = Self.renderBadgeImage(title: tokenStr)
-            let costLabel = costAvailable ? formatCost(totalCost) : "partial estimate"
-            self.state.tooltipText = "TokenDash - \(tokenStr) tokens today (\(costLabel))"
+            let costLabel = costAvailable ? formatCost(totalCost) : L10n.t(.partialEstimateShort)
+            self.state.tooltipText = L10n.t(.tooltipToday, tokenStr, costLabel)
                 + (status.warning.map { " | \($0)" } ?? "")
             self.state.errorMessage = status.warning
         } catch {
@@ -435,8 +464,8 @@ import AppKit
             // Detail state (cache-served, instant) — painted BEFORE quota so the
             // popover isn't blocked on upstream quota calls (which can take 1-2s).
             self.state.badgeImage = badgeImage
-            let costLabel = costAvailable ? formatCost(totalCost) : "partial estimate"
-            self.state.tooltipText = "TokenDash - \(tokenStr) tokens today (\(costLabel)) | cache: \(formatPercent(cacheRate))"
+            let costLabel = costAvailable ? formatCost(totalCost) : L10n.t(.partialEstimateShort)
+            self.state.tooltipText = L10n.t(.tooltipTodayCache, tokenStr, costLabel, formatPercent(cacheRate))
                 + (status.warning.map { " | \($0)" } ?? "")
             self.state.todaySummary = summary
             self.state.cacheRate = cacheRate

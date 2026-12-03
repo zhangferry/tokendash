@@ -151,6 +151,7 @@ const CodexSettingsResponseSchema = z.object({
 
 export const AppSettingsResponseSchema = z.object({
   billing: z.object({ exchangeRate: z.number().positive().finite() }).optional(),
+  language: z.enum(['system', 'en', 'zh-CN']).optional(),
   codex: CodexSettingsResponseSchema,
 });
 

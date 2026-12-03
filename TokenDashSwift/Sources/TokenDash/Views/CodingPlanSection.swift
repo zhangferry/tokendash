@@ -25,14 +25,14 @@ struct CodingPlanSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("CODING PLAN")
+            Text(L10n.t(.codingPlan))
                 .font(.system(size: 11, weight: .semibold))
                 .tracking(0.5)
                 .foregroundStyle(Color.sectionTitleColor)
                 .padding(.bottom, 9)
 
             if quotas.isEmpty {
-                Text("No coding plan configured.")
+                Text(L10n.t(.noCodingPlan))
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -157,17 +157,30 @@ struct CodingPlanSection: View {
 
     private func column(for window: QuotaWindow) -> Column {
         if let mins = window.durationMins {
-            return Column(id: "dur:\(mins)", title: Self.dimensionTitle(mins), order: mins)
+            return Column(id: "dur:\(mins)", title: Self.dimensionTitle(mins, language: L10n.language), order: mins)
         }
         let tag = shortWindowTag(window)
         return Column(id: "label:\(tag)", title: tag, order: 1_000_000)
     }
 
-    static func dimensionTitle(_ mins: Int) -> String {
+    /// 60 → 1h / 1小时, 300 → 5h / 5小时, 10080 → Wk / 周.
+    static func dimensionTitle(_ mins: Int, language: AppLanguage = .english) -> String {
+        let table = L10n.table(for: language)
+        if language == .zhHans {
+            switch mins {
+            case 60: return table[.quotaHour]!
+            case 300: return table[.quota5h]!
+            case 10080: return table[.quotaWeekly]!
+            default:
+                if mins % 1440 == 0 { return "\(mins / 1440)天" }
+                if mins % 60 == 0 { return "\(mins / 60)小时" }
+                return "\(mins)分钟"
+            }
+        }
         switch mins {
-        case 60: return "1h"
-        case 300: return "5h"
-        case 10080: return "Wk"
+        case 60: return table[.quotaHour]!
+        case 300: return table[.quota5h]!
+        case 10080: return table[.quotaWeekly]!
         default:
             if mins % 1440 == 0 { return mins / 1440 == 7 ? "Wk" : "\(mins / 1440)d" }
             if mins % 60 == 0 { return "\(mins / 60)h" }
@@ -233,7 +246,7 @@ struct CodingPlanSection: View {
                     .fixedSize()
             }
             if row.stale {
-                Text("stale")
+                Text(L10n.t(.stale))
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(Color.cachedColor)
                     .fixedSize()
@@ -257,7 +270,7 @@ struct CodingPlanSection: View {
                         .monospacedDigit()
                 }
                 Spacer(minLength: 2)
-                if let iso = window.resetsAt, let countdown = compactResetCountdown(iso) {
+                if let iso = window.resetsAt, let countdown = compactResetCountdown(iso, language: L10n.language) {
                     HStack(alignment: .firstTextBaseline, spacing: 2) {
                         Image(systemName: "arrow.counterclockwise")
                             .font(.system(size: 7, weight: .semibold))
@@ -289,11 +302,13 @@ struct CodingPlanSection: View {
     private func cellTooltip(_ window: QuotaWindow) -> String {
         var parts = [window.label]
         if let iso = window.resetsAt, let date = parseISO(iso) {
-            let absolute = DateFormatter.localizedString(from: date, dateStyle: .none, timeStyle: .short)
-            if let countdown = formatResetCountdown(iso) {
-                parts.append(countdown == "soon" ? "resets soon" : "resets \(countdown) · \(absolute)")
+            let absolute = uiDateFormatter(pattern: "HH:mm", template: "Hm").string(from: date)
+            if let countdown = formatResetCountdown(iso, language: L10n.language) {
+                parts.append(countdown == resetSoonSentinel
+                             ? L10n.t(.resetsSoon)
+                             : L10n.t(.resetsCountdown, countdown, absolute))
             } else {
-                parts.append("resets \(absolute)")
+                parts.append(L10n.t(.resetsAt, absolute))
             }
         }
         return parts.joined(separator: " — ")
@@ -317,7 +332,7 @@ struct CodingPlanSection: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             } else {
-                Text("\(row.title): No active limits reported.")
+                Text("\(row.title): \(L10n.t(.noActiveLimits))")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
@@ -334,12 +349,12 @@ struct CodingPlanSection: View {
 
     private func statusMessage(_ status: QuotaProviderStatus) -> String {
         switch status.state {
-        case "auth_failed": return "Authentication failed — check credentials"
-        case "upstream_unavailable": return "Provider unavailable right now"
-        case "rate_limited": return "Provider throttled the request"
-        case "timed_out": return "Provider timed out"
-        case "malformed_response": return "Unexpected provider response"
-        default: return status.message ?? "Unavailable"
+        case "auth_failed": return L10n.t(.authFailed)
+        case "upstream_unavailable": return L10n.t(.providerUnavailable)
+        case "rate_limited": return L10n.t(.rateLimited)
+        case "timed_out": return L10n.t(.timedOut)
+        case "malformed_response": return L10n.t(.malformedResponse)
+        default: return status.message ?? L10n.t(.unavailable)
         }
     }
 
@@ -365,8 +380,9 @@ func shortWindowTag(_ window: QuotaWindow) -> String {
 
 // MARK: - Countdown
 
-/// Short form for the table cell: `42m` / `2h 13m` / `5d` / `Dec 8`.
-func compactResetCountdown(_ iso: String) -> String? {
+/// Short form for the table cell: `42m` / `2h 13m` / `5d` / `Dec 8` / `12月8日`.
+/// Units stay compact in every language (fixed column width).
+func compactResetCountdown(_ iso: String, language: AppLanguage = .english) -> String? {
     let fractional = ISO8601DateFormatter()
     fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     guard let date = fractional.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else { return nil }
@@ -377,31 +393,33 @@ func compactResetCountdown(_ iso: String) -> String? {
     if hours < 24 { return mins % 60 > 0 ? "\(hours)h \(mins % 60)m" : "\(hours)h" }
     let days = hours / 24
     if days < 7 { return "\(days)d" }
-    let df = DateFormatter()
-    df.locale = Locale(identifier: "en_US_POSIX")
-    df.dateFormat = "MMM d"
-    return df.string(from: date)
+    return uiDateFormatter(locale: Locale(identifier: language.localeIdentifier), pattern: "MMM d", template: "MMMd")
+        .string(from: date)
 }
 
-/// Long form for the hover tooltip: `in 2h 13m`, `on Dec 8`.
+/// Internal marker for a window that is already due; the tooltip maps it to
+/// `.resetsSoon` so it never reaches the UI untranslated.
+let resetSoonSentinel = "\u{0}soon"
 
-func formatResetCountdown(_ iso: String) -> String? {
+/// Long form for the hover tooltip: `in 2h 13m`, `on Dec 8` / `2h 13m 后`, `12月8日`.
+func formatResetCountdown(_ iso: String, language: AppLanguage = .english) -> String? {
     let formatter = ISO8601DateFormatter()
     formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     var date = formatter.date(from: iso)
     if date == nil { date = ISO8601DateFormatter().date(from: iso) }
     guard let resetsAt = date else { return nil }
     let secs = resetsAt.timeIntervalSinceNow
-    if secs <= 0 { return "soon" }
+    if secs <= 0 { return resetSoonSentinel }
     let mins = Int(secs / 60)
-    if mins < 60 { return "in \(mins)m" }
+    let prefix = language == .zhHans ? "" : "in "
+    let suffix = language == .zhHans ? " 后" : ""
+    if mins < 60 { return "\(prefix)\(mins)m\(suffix)" }
     let hours = mins / 60
     let remMins = mins % 60
-    if hours < 24 { return remMins > 0 ? "in \(hours)h \(remMins)m" : "in \(hours)h" }
+    if hours < 24 { return remMins > 0 ? "\(prefix)\(hours)h \(remMins)m\(suffix)" : "\(prefix)\(hours)h\(suffix)" }
     let days = hours / 24
-    if days < 7 { return "in \(days)d" }
-    let df = DateFormatter()
-    df.locale = Locale(identifier: "en_US_POSIX")
-    df.dateFormat = "MMM d"
-    return "on \(df.string(from: resetsAt))"
+    if days < 7 { return "\(prefix)\(days)d\(suffix)" }
+    let dayLabel = uiDateFormatter(locale: Locale(identifier: language.localeIdentifier), pattern: "MMM d", template: "MMMd")
+        .string(from: resetsAt)
+    return language == .zhHans ? dayLabel : "on \(dayLabel)"
 }

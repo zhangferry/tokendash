@@ -13,10 +13,10 @@ struct ProviderCredential: Codable, Equatable {
 enum CredentialStore {
     /// Providers that accept a manually-entered API key in-app.
     /// Claude and Codex use their own auth (keychain / app-server) and are excluded.
-    static let editableProviders: [(id: String, name: String, hint: String)] = [
-        ("glm", "GLM Coding Plan", "Zhipu / Z.ai plan token"),
-        ("kimi", "Kimi Code", "Kimi access token"),
-        ("minimax", "MiniMax Coding Plan", "Subscription Key (sk-)"),
+    static let editableProviders: [(id: String, name: String, hint: L10n.Key)] = [
+        ("glm", "GLM Coding Plan", .hintGlm),
+        ("kimi", "Kimi Code", .hintKimi),
+        ("minimax", "MiniMax Coding Plan", .hintMiniMax),
     ]
 
     private static var url: URL {

@@ -22,7 +22,7 @@ struct TrendSection: View {
         VStack(alignment: .leading, spacing: 8) {
             header
             if trend.allSatisfy({ $0.tokens == 0 }) {
-                Text("No history yet.")
+                Text(L10n.t(.noHistoryYet))
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -38,12 +38,12 @@ struct TrendSection: View {
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text("7-DAY TOKENS")
+            Text(L10n.t(.trend7DayTokens))
                 .font(.system(size: 11, weight: .semibold))
                 .tracking(0.5)
                 .foregroundStyle(Color.sectionTitleColor)
             Spacer()
-            Text("\(formatTokens(weekTokens)) wk · \(formatTokens(dailyAvg))/day")
+            Text(L10n.t(.weekAndDailyAvg, formatTokens(weekTokens), formatTokens(dailyAvg)))
                 .font(.system(size: 10, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(Color.secondaryLabel)
@@ -131,7 +131,7 @@ struct TrendSection: View {
             Text(shortDate(point.date))
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(.secondary)
-            Text("\(formatTokens(point.tokens)) tokens")
+            Text(L10n.t(.tokensCount, formatTokens(point.tokens)))
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.primary)
         }
@@ -145,25 +145,20 @@ struct TrendSection: View {
     }
 }
 
-/// "2026-06-13" → "Fri" (short weekday).
-func weekdayShort(_ yyyy_mm_dd: String) -> String {
+/// "2026-06-13" → "Fri" / "周四" (short weekday in the UI language).
+func weekdayShort(_ yyyy_mm_dd: String, locale: Locale = uiLocale()) -> String {
     let parse = DateFormatter()
     parse.locale = Locale(identifier: "en_US_POSIX")
     parse.dateFormat = "yyyy-MM-dd"
     guard let d = parse.date(from: yyyy_mm_dd) else { return "" }
-    let out = DateFormatter()
-    out.locale = Locale(identifier: "en_US_POSIX")
-    out.dateFormat = "EEE"
-    return out.string(from: d)
+    return uiDateFormatter(locale: locale, pattern: "EEE", template: "EE").string(from: d)
 }
 
-func shortDate(_ yyyy_mm_dd: String) -> String {
+/// "2026-06-13" → "Jun 13" / "6月13日".
+func shortDate(_ yyyy_mm_dd: String, locale: Locale = uiLocale()) -> String {
     let parse = DateFormatter()
     parse.locale = Locale(identifier: "en_US_POSIX")
     parse.dateFormat = "yyyy-MM-dd"
     guard let date = parse.date(from: yyyy_mm_dd) else { return yyyy_mm_dd }
-    let output = DateFormatter()
-    output.locale = Locale(identifier: "en_US_POSIX")
-    output.dateFormat = "MMM d"
-    return output.string(from: date)
+    return uiDateFormatter(locale: locale, pattern: "MMM d", template: "MMMd").string(from: date)
 }

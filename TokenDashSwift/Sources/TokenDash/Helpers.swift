@@ -40,12 +40,22 @@ func formatTokens(_ tokens: Int) -> String {
     return "0"
 }
 
+/// Cost in USD as reported by the daemon, shown in the display currency
+/// (CNY when the UI language is Chinese) with the same precision steps as before.
 func formatCost(_ cost: Double) -> String {
-    let value = abs(cost)
-    if value < 0.05 { return "$0" }
-    if value < 10 { return String(format: "$%.2f", cost) }
-    if value < 100 { return String(format: "$%.1f", cost) }
-    return String(format: "$%.0f", cost)
+    formatCost(cost, currency: SettingsStore.shared.effectiveCurrency, rate: SettingsStore.shared.exchangeRate)
+}
+
+func formatCost(_ cost: Double, currency: SettingsStore.Currency, rate: Double) -> String {
+    let amount = currency == .cny ? cost * rate : cost
+    let symbol = currency.symbol
+    // The "zero" cut-off is decided on the reported USD cost (not the
+    // converted amount) so it does not shift with the exchange rate.
+    let value = abs(amount)
+    if abs(cost) < 0.05 { return "\(symbol)0" }
+    if value < 10 { return String(format: "\(symbol)%.2f", amount) }
+    if value < 100 { return String(format: "\(symbol)%.1f", amount) }
+    return String(format: "\(symbol)%.0f", amount)
 }
 
 func formatPercent(_ value: Double) -> String {
@@ -79,11 +89,25 @@ func todayString() -> String {
     return f.string(from: Date())
 }
 
-func todayLabel() -> String {
+/// Locale for formatters that produce UI text (weekday / month names).
+func uiLocale() -> Locale { L10n.locale }
+
+/// `DateFormatter` for UI text. `pattern` is the fixed English layout; Chinese
+/// uses the Unicode template instead because "MMMd" renders as 12月3日, which no
+/// pattern spells portably. Pass `en_US_POSIX` as `locale` to force English.
+func uiDateFormatter(locale: Locale = uiLocale(), pattern: String, template: String) -> DateFormatter {
     let f = DateFormatter()
-    f.locale = Locale(identifier: "en_US_POSIX")
-    f.dateFormat = "MMM d, HH:mm"
-    return f.string(from: Date())
+    f.locale = locale
+    if locale.identifier.hasPrefix("zh"), !template.isEmpty {
+        f.setLocalizedDateFormatFromTemplate(template)
+    } else {
+        f.dateFormat = pattern
+    }
+    return f
+}
+
+func todayLabel(locale: Locale = uiLocale()) -> String {
+    uiDateFormatter(locale: locale, pattern: "MMM d, HH:mm", template: "MMMdHm").string(from: Date())
 }
 
 func trimTrailingZero(_ value: String) -> String {

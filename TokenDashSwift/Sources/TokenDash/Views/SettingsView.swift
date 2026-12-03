@@ -53,7 +53,7 @@ struct SettingsView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
-            Text("Settings")
+            Text(L10n.t(.settings))
                 .font(.system(size: 15, weight: .bold))
             Spacer()
         }
@@ -69,15 +69,15 @@ struct SettingsView: View {
 
     private var generalCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsSectionHeader(title: "General")
+            SettingsSectionHeader(title: L10n.t(.general))
             SettingsCard {
-                SettingsRow(icon: "power", title: "Launch at Login", showDivider: true) {
+                SettingsRow(icon: "power", title: L10n.t(.launchAtLogin), showDivider: true) {
                     ThemeSwitch(isOn: Binding(
                         get: { state.isLaunchAtLoginEnabled },
                         set: { setLaunchAtLogin($0) }
                     ))
                 }
-                SettingsRow(icon: "arrow.clockwise", title: "Background Refresh", showDivider: true) {
+                SettingsRow(icon: "arrow.clockwise", title: L10n.t(.backgroundRefresh), showDivider: true) {
                     Picker("", selection: $settings.refreshInterval) {
                         ForEach(SettingsStore.RefreshInterval.allCases) { interval in
                             Text(interval.label).tag(interval)
@@ -90,7 +90,7 @@ struct SettingsView: View {
                         state.badgeUpdater?.applyRefreshIntervalChange()
                     }
                 }
-                SettingsRow(icon: "circle.lefthalf.filled", title: "Appearance", showDivider: false) {
+                SettingsRow(icon: "circle.lefthalf.filled", title: L10n.t(.appearance), showDivider: true) {
                     Picker("", selection: $settings.appearance) {
                         ForEach(SettingsStore.Appearance.allCases) { a in
                             Text(a.label).tag(a)
@@ -100,6 +100,19 @@ struct SettingsView: View {
                     .fixedSize()
                     .frame(width: 150, alignment: .trailing)
                 }
+                SettingsRow(icon: "globe", title: L10n.t(.language), showDivider: false) {
+                    Picker("", selection: $settings.language) {
+                        ForEach(AppLanguage.allCases) { language in
+                            Text(language.label).tag(language)
+                        }
+                    }
+                    .pickerStyle(.menu).controlSize(.small).labelsHidden()
+                    .fixedSize()
+                    .frame(width: 150, alignment: .trailing)
+                    .onChange(of: settings.language) { _, _ in
+                        state.badgeUpdater?.persistLanguage()
+                    }
+                }
             }
         }
     }
@@ -108,10 +121,10 @@ struct SettingsView: View {
 
     private var dataSourcesCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsSectionHeader(title: "Data Sources")
+            SettingsSectionHeader(title: L10n.t(.dataSources))
             SettingsCard {
-                SettingsRow(icon: "folder.badge.gearshape", title: "Codex Data Paths", showDivider: false) {
-                    Button("Configure") { showCodexDataSourcesSheet = true }
+                SettingsRow(icon: "folder.badge.gearshape", title: L10n.t(.codexDataPaths), showDivider: false) {
+                    Button(L10n.t(.configure)) { showCodexDataSourcesSheet = true }
                         .font(.system(size: 11, weight: .medium))
                         .controlSize(.small)
                 }
@@ -123,10 +136,10 @@ struct SettingsView: View {
 
     private var codingPlansCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsSectionHeader(title: "Coding Plans")
+            SettingsSectionHeader(title: L10n.t(.codingPlans))
             SettingsCard {
                 SettingsRow(icon: "key.fill", title: codingPlansTitle, showDivider: false) {
-                    Button("Manage") { showCredentialSheet = true }
+                    Button(L10n.t(.manage)) { showCredentialSheet = true }
                         .font(.system(size: 11, weight: .medium))
                         .controlSize(.small)
                 }
@@ -136,17 +149,17 @@ struct SettingsView: View {
 
     private var codingPlansTitle: String {
         let count = state.quotas.filter { $0.status.state == "ok" }.count
-        guard count > 0 else { return "API Credentials" }
-        return "API Credentials · \(count) Connected"
+        guard count > 0 else { return L10n.t(.apiCredentials) }
+        return L10n.t(.apiCredentialsConnected, count)
     }
 
     // MARK: - Notifications
 
     private var notificationsCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsSectionHeader(title: "Notifications")
+            SettingsSectionHeader(title: L10n.t(.notifications))
             SettingsCard {
-                SettingsRow(icon: "bell.badge", title: "Low Quota Alerts", showDivider: true) {
+                SettingsRow(icon: "bell.badge", title: L10n.t(.lowQuotaAlerts), showDivider: true) {
                     ThemeSwitch(isOn: $settings.lowQuotaNotificationsEnabled)
                         .onChange(of: settings.lowQuotaNotificationsEnabled) { _, enabled in
                             if enabled {
@@ -158,7 +171,7 @@ struct SettingsView: View {
                             }
                         }
                 }
-                SettingsRow(icon: "percent", title: "Alert Threshold", showDivider: false) {
+                SettingsRow(icon: "percent", title: L10n.t(.alertThreshold), showDivider: false) {
                     Stepper("\(settings.lowQuotaThreshold)%", value: $settings.lowQuotaThreshold, in: 50...95, step: 5)
                         .font(.system(size: 11, weight: .medium))
                         .monospacedDigit()
@@ -171,23 +184,23 @@ struct SettingsView: View {
 
     private var aboutCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsSectionHeader(title: "About & Updates")
+            SettingsSectionHeader(title: L10n.t(.aboutUpdates))
             SettingsCard {
-                SettingsRow(icon: "tag", title: "Version \(state.appVersion)", showDivider: true) {
-                    Button("Check for Updates") { UpdaterController.shared.checkForUpdates() }
+                SettingsRow(icon: "tag", title: L10n.t(.version, state.appVersion), showDivider: true) {
+                    Button(L10n.t(.checkForUpdates)) { UpdaterController.shared.checkForUpdates() }
                         .font(.system(size: 11, weight: .medium))
                         .controlSize(.small)
                         .disabled(!updater.canCheckForUpdates)
                 }
-                SettingsRow(icon: "checkmark.circle", title: "Automatic Update Checks", showDivider: true) {
+                SettingsRow(icon: "checkmark.circle", title: L10n.t(.autoUpdateChecks), showDivider: true) {
                     ThemeSwitch(isOn: $settings.autoCheckUpdates)
                         .onChange(of: settings.autoCheckUpdates) { _, _ in
                             UpdaterController.shared.applyAutoCheck()
                         }
                 }
-                linkRow(icon: "globe", title: "GitHub Repository", url: "https://github.com/zhangferry/tokendash", divider: true)
-                SettingsRow(icon: "xmark.circle", title: "Quit TokenDash", showDivider: false) {
-                    Button("Quit") { NSApp.terminate(nil) }
+                linkRow(icon: "globe", title: L10n.t(.githubRepository), url: "https://github.com/zhangferry/tokendash", divider: true)
+                SettingsRow(icon: "xmark.circle", title: L10n.t(.quitTokenDash), showDivider: false) {
+                    Button(L10n.t(.quit)) { NSApp.terminate(nil) }
                         .font(.system(size: 11, weight: .medium))
                         .controlSize(.small)
                         .foregroundStyle(.red)

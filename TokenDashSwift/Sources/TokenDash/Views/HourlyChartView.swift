@@ -112,7 +112,7 @@ struct HourlyChartView: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
-            Text("ACTIVITY")
+            Text(L10n.t(.activity))
                 .font(.system(size: 11, weight: .semibold))
                 .tracking(0.5)
                 .foregroundStyle(Color.sectionTitleColor)
@@ -351,7 +351,7 @@ struct HourlyChartView: View {
             Text(bucketLabel(for: bucket))
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(.secondary)
-            Text("\(formatTokens(bucket.tokens)) tokens")
+            Text(L10n.t(.tokensCount, formatTokens(bucket.tokens)))
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.primary)
         }
@@ -367,39 +367,44 @@ struct HourlyChartView: View {
     /// Today buckets are hour-aligned, so "HH:mm" renders "HH:00" there and
     /// stays correct for sub-hour buckets on fine-grained tabs.
     private func bucketLabel(for bucket: TimeBucket) -> String {
-        Self.minuteFormatter.string(from: bucket.start)
+        Self.formatters(for: uiLocale()).minute.string(from: bucket.start)
     }
 
     // MARK: - Formatting
 
-    /// Cached POSIX formatters — building a DateFormatter inside axis-label
-    /// closures would repeat on every hover-driven re-render.
-    private static let hourAxisFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "H"
-        return f
-    }()
+    /// Cached per-language formatters — building a DateFormatter inside
+    /// axis-label closures would repeat on every hover-driven re-render. Both
+    /// patterns are numeric, so one POSIX formatter per language serves both.
+    private static var formatters: [String: (hour: DateFormatter, minute: DateFormatter)] = [:]
+    private static var formatterLock = NSLock()
 
-    private static let minuteFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "HH:mm"
-        return f
-    }()
+    private static func formatters(for locale: Locale) -> (hour: DateFormatter, minute: DateFormatter) {
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        if let cached = formatters[locale.identifier] { return cached }
+        let hour = DateFormatter()
+        hour.locale = locale
+        hour.dateFormat = "H"
+        let minute = DateFormatter()
+        minute.locale = locale
+        minute.dateFormat = "HH:mm"
+        formatters[locale.identifier] = (hour, minute)
+        return (hour, minute)
+    }
 
     private var axisFormatter: DateFormatter {
-        effectiveRange == .oneDay ? Self.hourAxisFormatter : Self.minuteFormatter
+        let f = Self.formatters(for: uiLocale())
+        return effectiveRange == .oneDay ? f.hour : f.minute
     }
 
     // MARK: - Empty state
 
     private var emptyChart: some View {
         VStack(spacing: 6) {
-            Text("No usage yet")
+            Text(L10n.t(.noUsageYet))
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.primary.opacity(0.5))
-            Text("Start a session to see your hourly breakdown.")
+            Text(L10n.t(.startSessionHint))
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
         }
@@ -422,21 +427,21 @@ private struct TokenPulseChartView: View {
         .frame(height: 110)
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 8) {
-                seriesLabel("Input", color: .accentGreen)
-                seriesLabel("Output", color: .blue)
+                seriesLabel(L10n.t(.input), color: .accentGreen)
+                seriesLabel(L10n.t(.output), color: .blue)
             }
             .padding(.top, 1)
             .padding(.trailing, 2)
         }
         .overlay(alignment: .bottomLeading) {
-            Text("30m ago")
+            Text(L10n.t(.ago30m))
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(Color.tertiaryLabel)
                 .padding(.bottom, 1)
                 .padding(.leading, 2)
         }
         .overlay(alignment: .bottomTrailing) {
-            Text("now")
+            Text(L10n.t(.now))
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(Color.tertiaryLabel)
                 .padding(.bottom, 1)
@@ -494,10 +499,7 @@ private struct TokenPulseChartView: View {
     }
 
     private func pulseTimeString(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "HH:mm:ss"
-        return formatter.string(from: date)
+        uiDateFormatter(pattern: "HH:mm:ss", template: "HHmmss").string(from: date)
     }
 
     private func pulseTooltip(timestamp: Date, input: Double, output: Double) -> some View {

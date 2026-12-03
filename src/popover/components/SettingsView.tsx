@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
 
+import { useI18n } from '../../client/i18n/I18nProvider.js';
 import type { QuotaProviderStatus, QuotaSnapshot } from '../../server/quota/types.js';
+import type { TranslationKey } from '../../client/i18n/en.js';
 import { EDITABLE_PROVIDERS, validateCredential } from '../api.js';
 import { configuredProviders, deleteCredential, openDashboard, openExternal, saveCredential } from '../host.js';
 import {
   APPEARANCE_CHOICES,
+  LANGUAGE_CHOICES,
   REFRESH_CHOICES,
   type Appearance,
+  type DesktopLanguage,
   type DesktopSettings,
 } from '../types.js';
 
@@ -15,7 +19,22 @@ interface SettingsViewProps {
   quotas: QuotaSnapshot[];
   version: string;
   onPatch: (patch: Partial<DesktopSettings>) => void;
+  /** Applies the language to the panel now and persists it with the desktop settings. */
+  onLanguageChange: (language: DesktopLanguage) => void;
   onClose: () => void;
+}
+
+const VALIDATION_KEYS: Partial<Record<QuotaProviderStatus['state'], TranslationKey>> = {
+  auth_failed: 'popover.credentials.validation.rejected',
+  rate_limited: 'popover.credentials.validation.rateLimited',
+  timed_out: 'popover.credentials.validation.timedOut',
+  upstream_unavailable: 'popover.credentials.validation.upUnavailable',
+  malformed_response: 'popover.credentials.validation.malformed',
+};
+
+function validationMessage(status: QuotaProviderStatus, t: (key: TranslationKey) => string): string {
+  if (status.message && status.message.length > 0) return status.message;
+  return t(VALIDATION_KEYS[status.state] ?? 'popover.credentials.validation.failed');
 }
 
 function Toggle({ checked, onChange }: { checked: boolean; onChange: (value: boolean) => void }) {
@@ -27,28 +46,11 @@ function Toggle({ checked, onChange }: { checked: boolean; onChange: (value: boo
   );
 }
 
-function validationMessage(status: QuotaProviderStatus): string {
-  if (status.message && status.message.length > 0) return status.message;
-  switch (status.state) {
-    case 'auth_failed':
-      return 'The token was rejected. Check it and try again.';
-    case 'rate_limited':
-      return 'The provider is rate-limiting validation. Try again shortly.';
-    case 'timed_out':
-      return 'Validation timed out. Check your connection and try again.';
-    case 'upstream_unavailable':
-      return 'The provider is currently unavailable.';
-    case 'malformed_response':
-      return 'The provider returned an unexpected response.';
-    default:
-      return 'Unable to validate this token.';
-  }
-}
-
 function CredentialSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [stored, setStored] = useState<string[]>([]);
   const [states, setStates] = useState<Record<string, 'validating' | 'valid' | { invalid: string }>>({});
+  const { t } = useI18n();
   const [feedback, setFeedback] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -85,7 +87,7 @@ function CredentialSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (
         if (result.valid) {
           next[entry.id] = 'valid';
         } else {
-          next[entry.id] = { invalid: validationMessage(result.status) };
+          next[entry.id] = { invalid: validationMessage(result.status, t) };
           allValid = false;
         }
       } catch (error) {
@@ -106,7 +108,7 @@ function CredentialSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (
 
     try {
       for (const entry of proposed) await saveCredential(entry.id, entry.token);
-      setFeedback('Credentials verified and saved.');
+      setFeedback(t('popover.credentials.saved'));
       setStored((previous) => [...new Set([...previous, ...proposed.map((entry) => entry.id)])]);
       onSaved();
       window.setTimeout(onClose, 700);
@@ -126,7 +128,7 @@ function CredentialSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (
         delete next[provider];
         return next;
       });
-      setFeedback('Removed.');
+      setFeedback(t('popover.credentials.removed'));
       onSaved();
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : String(error));
@@ -135,10 +137,9 @@ function CredentialSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (
 
   return (
     <div className="sheet">
-      <div style={{ padding: '18px 18px 4px', fontSize: 14, fontWeight: 700 }}>Coding Plan Credentials</div>
+      <div style={{ padding: '18px 18px 4px', fontSize: 14, fontWeight: 700 }}>{t('popover.credentials.title')}</div>
       <div style={{ padding: '0 18px 12px', fontSize: 10, color: 'var(--secondary)' }}>
-        Keys are stored locally in ~/.tokendash/credentials.json and read by the local server only. They never leave
-        your machine.
+        {t('popover.credentials.note')}
       </div>
 
       <div className="sheet-body">
@@ -148,12 +149,12 @@ function CredentialSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (
             <div key={provider.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <div className="provider-row">
                 <span style={{ fontSize: 12, fontWeight: 600 }}>{provider.name}</span>
-                {state === 'valid' ? <span className="badge">verified</span> : null}
+                {state === 'valid' ? <span className="badge">{t('popover.credentials.verified')}</span> : null}
                 {state === 'validating' ? <span className="spinner" /> : null}
                 <span style={{ flex: 1 }} />
                 {stored.includes(provider.id) ? (
                   <button type="button" className="text-btn" style={{ color: 'var(--danger)' }} onClick={() => remove(provider.id)} disabled={saving}>
-                    Remove
+                    {t('popover.credentials.remove')}
                   </button>
                 ) : null}
               </div>
@@ -182,10 +183,10 @@ function CredentialSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" className="text-btn" style={{ color: 'var(--secondary)' }} onClick={onClose} disabled={saving}>
-            Cancel
+            {t('popover.credentials.cancel')}
           </button>
           <button type="button" className="text-btn" onClick={() => void save()} disabled={saving}>
-            {saving ? 'Validating…' : 'Save'}
+            {saving ? t('popover.credentials.validating') : t('popover.credentials.save')}
           </button>
         </div>
       </div>
@@ -193,7 +194,8 @@ function CredentialSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (
   );
 }
 
-export function SettingsView({ settings, quotas, version, onPatch, onClose }: SettingsViewProps) {
+export function SettingsView({ settings, quotas, version, onPatch, onLanguageChange, onClose }: SettingsViewProps) {
+  const { t } = useI18n();
   const [showCredentials, setShowCredentials] = useState(false);
   const connected = quotas.filter((quota) => quota.status.state === 'ok').length;
 
@@ -204,42 +206,55 @@ export function SettingsView({ settings, quotas, version, onPatch, onClose }: Se
           <button type="button" className="text-btn" style={{ fontSize: 13, color: 'var(--secondary)' }} onClick={onClose}>
             ‹
           </button>
-          <h2>Settings</h2>
+          <h2>{t('popover.settings.title')}</h2>
         </div>
       </div>
 
       <div className="settings-body">
         <div className="card">
-          <div className="card-title">General</div>
+          <div className="card-title">{t('popover.settings.general')}</div>
           <div className="row">
-            <span className="row-label">Launch at Login</span>
+            <span className="row-label">{t('popover.settings.language')}</span>
+            <select
+              value={settings.language ?? 'system'}
+              onChange={(event) => onLanguageChange(event.target.value as DesktopLanguage)}
+            >
+              {LANGUAGE_CHOICES.map((choice) => (
+                <option key={choice.value} value={choice.value}>
+                  {t(choice.labelKey)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="row">
+            <span className="row-label">{t('popover.settings.launchAtLogin')}</span>
             <Toggle
               checked={settings.launchAtLogin}
               onChange={(value) => onPatch({ launchAtLogin: value })}
             />
           </div>
           <div className="row">
-            <span className="row-label">Background Refresh</span>
+            <span className="row-label">{t('popover.settings.backgroundRefresh')}</span>
             <select
               value={settings.backgroundRefreshSecs}
               onChange={(event) => onPatch({ backgroundRefreshSecs: Number(event.target.value) })}
             >
               {REFRESH_CHOICES.map((choice) => (
                 <option key={choice.secs} value={choice.secs}>
-                  {choice.label}
+                  {t(choice.labelKey)}
                 </option>
               ))}
             </select>
           </div>
           <div className="row">
-            <span className="row-label">Appearance</span>
+            <span className="row-label">{t('popover.settings.appearance')}</span>
             <select
               value={settings.appearance}
               onChange={(event) => onPatch({ appearance: event.target.value as Appearance })}
             >
               {APPEARANCE_CHOICES.map((choice) => (
                 <option key={choice.value} value={choice.value}>
-                  {choice.label}
+                  {t(choice.labelKey)}
                 </option>
               ))}
             </select>
@@ -247,41 +262,43 @@ export function SettingsView({ settings, quotas, version, onPatch, onClose }: Se
         </div>
 
         <div className="card">
-          <div className="card-title">Data Sources</div>
+          <div className="card-title">{t('popover.settings.dataSources')}</div>
           <div className="row">
             <span className="row-label">
-              Codex Data Paths
-              <span className="row-hint">Configure in the web dashboard</span>
+              {t('popover.settings.codexPaths')}
+              <span className="row-hint">{t('popover.settings.codexPathsHint')}</span>
             </span>
             <button type="button" className="text-btn" onClick={() => void openDashboard()}>
-              Configure
+              {t('popover.settings.configure')}
             </button>
           </div>
         </div>
 
         <div className="card">
-          <div className="card-title">Coding Plans</div>
+          <div className="card-title">{t('popover.settings.codingPlans')}</div>
           <div className="row">
             <span className="row-label">
-              {connected > 0 ? `API Credentials · ${connected} Connected` : 'API Credentials'}
+              {connected > 0
+                ? t('popover.settings.apiCredentialsConnected', { count: connected })
+                : t('popover.settings.apiCredentials')}
             </span>
             <button type="button" className="text-btn" onClick={() => setShowCredentials(true)}>
-              Manage
+              {t('popover.settings.manage')}
             </button>
           </div>
         </div>
 
         <div className="card">
-          <div className="card-title">Notifications</div>
+          <div className="card-title">{t('popover.settings.notifications')}</div>
           <div className="row">
-            <span className="row-label">Low Quota Alerts</span>
+            <span className="row-label">{t('popover.settings.lowQuotaAlerts')}</span>
             <Toggle
               checked={settings.lowQuotaNotifications}
               onChange={(value) => onPatch({ lowQuotaNotifications: value })}
             />
           </div>
           <div className="row">
-            <span className="row-label">Alert Threshold</span>
+            <span className="row-label">{t('popover.settings.alertThreshold')}</span>
             <input
               type="number"
               min={50}
@@ -294,9 +311,9 @@ export function SettingsView({ settings, quotas, version, onPatch, onClose }: Se
         </div>
 
         <div className="card">
-          <div className="card-title">About</div>
+          <div className="card-title">{t('popover.settings.about')}</div>
           <div className="row">
-            <span className="row-label">Version {version}</span>
+            <span className="row-label">{t('popover.settings.version', { version })}</span>
           </div>
           <div className="row">
             <button
@@ -304,7 +321,7 @@ export function SettingsView({ settings, quotas, version, onPatch, onClose }: Se
               className="text-btn"
               onClick={() => void openExternal('https://github.com/zhangferry/tokendash')}
             >
-              GitHub Repository ↗
+              GitHub {t('popover.settings.repository')} ↗
             </button>
           </div>
         </div>

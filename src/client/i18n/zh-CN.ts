@@ -67,8 +67,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'dashboard.priceUnavailable': '暂无价格',
   'dashboard.refreshFailed': '用量刷新失败。总计保留上次成功获取的数据，可能已过期。{error}',
   'dashboard.sourcesIncomplete': '部分数据源无法读取，总计不完整：{errors}',
-  'dashboard.costDisclaimer': '费用按模型名称估算，与提供商无关。Go 模型使用 Go 费率，其他已配置模型使用参考费率。这些并非订阅扣费。缓存节省按基础费率计算。',
-  'dashboard.sourcesNote': '数据源：{sources}。代码变更与工具分析仅包含支持的来源。',
   'dashboard.totalTokens': '总 Tokens',
   'dashboard.totalCost': '总费用',
   'dashboard.estimatedSub': '约 {tokens} 为估算',
@@ -125,6 +123,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'dashboard.costUsd': '费用 (USD)',
   'dashboard.avgDailyCost': '日均费用',
 
+  'common.dismiss': '关闭',
   'quota.5h': '5 小时',
   'quota.weekly': '周',
   'quota.hour': '1 小时',

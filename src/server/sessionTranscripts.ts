@@ -50,16 +50,17 @@ export function readPiTranscript(file: string): TranscriptMessage[] {
   return messages;
 }
 
-export function readOpenCodeTranscripts(): TranscriptMessage[] {
-  const path = join(homedir(), '.local', 'share', 'opencode', 'opencode.db');
-  if (!existsSync(path)) return [];
-  const db = openSqliteReader(path);
+export function readOpenCodeTranscripts(dbPath = join(homedir(), '.local', 'share', 'opencode', 'opencode.db')): TranscriptMessage[] {
+  if (!existsSync(dbPath)) return [];
+  const db = openSqliteReader(dbPath);
   try {
     const tables = new Set(db.all("SELECT name FROM sqlite_master WHERE type='table'").map(row => String(row.name)));
     let rows: Record<string, unknown>[];
     const parts = new Map<string, unknown[]>();
     if (tables.has('session_message')) {
-      rows = db.all('SELECT m.*, s.directory FROM session_message m LEFT JOIN session_v2 s ON s.id=m.session_id ORDER BY m.time_created, m.seq');
+      // `session_v2` is a later OpenCode migration; only join it when present.
+      const join = tables.has('session_v2') ? 'LEFT JOIN session_v2 s ON s.id=m.session_id' : '';
+      rows = db.all(`SELECT m.*, ${tables.has('session_v2') ? 's.directory' : 'NULL AS directory'} FROM session_message m ${join} ORDER BY m.time_created, m.seq`);
     } else if (tables.has('message')) {
       rows = db.all('SELECT * FROM message ORDER BY rowid');
       if (tables.has('part')) for (const row of db.all('SELECT * FROM part ORDER BY rowid')) {

@@ -78,8 +78,6 @@ export const en = {
   'dashboard.priceUnavailable': 'Price unavailable',
   'dashboard.refreshFailed': 'Usage refresh failed. Totals retain the last successful data and may be out of date. {error}',
   'dashboard.sourcesIncomplete': 'Some sources could not be read. Totals are incomplete: {errors}',
-  'dashboard.costDisclaimer': 'Costs are estimated by model name, regardless of provider. Go models use Go rates; other configured models use reference rates. These are not subscription charges. Cache savings use base rates.',
-  'dashboard.sourcesNote': 'Sources: {sources}. Code changes and tool analytics include supported sources only.',
   'dashboard.totalTokens': 'Total tokens',
   'dashboard.totalCost': 'Total cost',
   'dashboard.estimatedSub': '≈ {tokens} estimated',
@@ -136,6 +134,7 @@ export const en = {
   'dashboard.costUsd': 'Cost (USD)',
   'dashboard.avgDailyCost': 'Avg Daily Cost',
 
+  'common.dismiss': 'Dismiss',
   'quota.5h': '5h',
   'quota.weekly': 'Wk',
   'quota.hour': '1h',

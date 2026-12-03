@@ -1,6 +1,8 @@
 # Changelog
 
 ### v1.13.0 (unreleased)
+- **Quieter dashboard** — the cost-estimation and data-source footnotes are gone from the page; "some sources could not be read" and refresh-failure warnings are now dismissible notices that stay closed until the warning text changes.
+- **OpenCode schema tolerance** — a database caught before its `session_v2` migration no longer fails analytics with "no such table: session_v2".
 - **Simplified Chinese** — the macOS menu bar app, the web dashboard and the Ubuntu/Windows desktop build now offer English and 简体中文. The menu bar app picks up the macOS language by default and can be switched under Settings → Language (applies immediately, including the main menu, notifications and tooltips); the dashboard follows the browser or the desktop app's choice and remembers an explicit selection. Dates, weekday names and reset countdowns are localized; charts and agent/model names stay as they are.
 - **Costs follow the language** — with Chinese selected, costs are shown in CNY (¥) using the exchange rate under Settings, with USD still one click away; English keeps USD.
 - **Compact Coding Plan quotas (macOS)** — the menu bar popover now shows every provider as one row with shared 5h / Weekly columns instead of a card per provider: percentages, thin usage bars and per-provider reset countdowns line up so the tightest window is visible at a glance; providers with several model families get an indented row each, and a provider that is not reporting shows its reason inline.

@@ -11,6 +11,7 @@ import { useCcusageData } from '../hooks/useCcusageData.js';
 import { useLocalStorageState } from '../hooks/useLocalStorageState.js';
 import { formatDate, formatTokens, formatPercent, formatProjectName } from '../utils/formatters.js';
 import { useI18n } from '../i18n/I18nProvider.js';
+import { DismissibleNotice } from './DismissibleNotice.js';
 import { useCurrency } from '../hooks/useCurrency.js';
 import { cacheHitRate as calculateCacheHitRate } from '../utils/cacheCalculations.js';
 import { modelTokenMode, modelBreakdownTokens } from '../utils/modelAggregation.js';
@@ -820,13 +821,11 @@ export function Dashboard() {
         </div>
       </div>
 
-      {dailyData.error && dailyData.data && <p role="alert" className="mb-4 rounded-xl border border-amber-200/60 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">{t('dashboard.refreshFailed', { error: dailyData.error })}</p>}
-      {sourceErrors.length > 0 && <p role="status" className="mb-4 text-xs text-amber-700">{t('dashboard.sourcesIncomplete', { errors: sourceErrors.map(error => `${AGENT_LABELS[error.agent] || error.agent}: ${error.message}`).join('; ') })}</p>}
-      <p className="mb-4 text-xs text-stone-500">{t('dashboard.costDisclaimer')}</p>
+      {dailyData.error && dailyData.data && <DismissibleNotice tone="error" message={t('dashboard.refreshFailed', { error: dailyData.error })} />}
+      {sourceErrors.length > 0 && <DismissibleNotice message={t('dashboard.sourcesIncomplete', { errors: sourceErrors.map(error => `${AGENT_LABELS[error.agent] || error.agent}: ${error.message}`).join('; ') })} />}
       {metric === 'sessions' ? (
         <SessionAnalyticsSection key={agent + ":" + project + ":" + timeRange} agent={agent} project={project} range={timeRange} refreshVersion={sessionRefreshVersion} />
       ) : <>
-      {agent === 'all' && <p className="mb-4 text-xs text-stone-500">{t('dashboard.sourcesNote', { sources: (agentsInfo?.available ?? []).map(source => AGENT_LABELS[source] || source).join(', ') })}</p>}
       {/* KPI Row */}
       <div className={`grid grid-cols-2 ${avgDailyChanges === null ? 'md:grid-cols-4' : 'md:grid-cols-5'} gap-4 mb-6`}>
         <KPICard

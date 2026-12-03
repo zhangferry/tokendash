@@ -73,10 +73,17 @@ function queryOpenCodeRows(): RawEventRow[] {
   try {
     const tables = new Set(db.all("SELECT name FROM sqlite_master WHERE type = 'table'").map(row => row.name));
     if (tables.has('session_message')) {
+      // `session_v2` arrived in a later OpenCode migration; a database caught
+      // mid-upgrade (or a very recent `session_message` without it) must still
+      // parse, so only join the directory table when it exists.
+      const directory = tables.has('session_v2')
+        ? 'LEFT JOIN session_v2 s ON s.id = m.session_id'
+        : '';
+      const directoryColumn = tables.has('session_v2') ? 's.directory AS directory' : 'NULL AS directory';
       return db.all(
-        `SELECT m.data AS data, m.session_id AS session_id, s.directory AS directory
+        `SELECT m.data AS data, m.session_id AS session_id, ${directoryColumn}
          FROM session_message m
-         LEFT JOIN session_v2 s ON s.id = m.session_id
+         ${directory}
          WHERE m.type = 'assistant'`,
       ) as unknown as RawEventRow[];
     }

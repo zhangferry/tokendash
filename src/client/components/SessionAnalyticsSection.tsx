@@ -6,6 +6,7 @@ import { fetchSessionDetail } from '../api/client.js';
 import { useSessionAnalytics } from '../hooks/useSessionAnalytics.js';
 import { formatDate, formatDateTime, formatProjectName, formatTime, formatTokens } from '../utils/formatters.js';
 import { useI18n } from '../i18n/I18nProvider.js';
+import { DismissibleNotice } from './DismissibleNotice.js';
 import type { I18n } from '../i18n/index.js';
 import type { SessionDetail, SessionEvent, SessionSummary } from '../../shared/types.js';
 
@@ -395,7 +396,7 @@ export function SessionAnalyticsSection({ agent, project, range, refreshVersion 
   const available = (key: keyof NonNullable<typeof capabilities>) => Boolean(capabilities?.[key]);
   return <section className="space-y-4" aria-label={t('sessions.sessionAnalytics')}>
     <div className="flex items-center justify-between gap-4"><div><h2 className="text-xl font-bold tracking-tight text-stone-900">{t('sessions.sessionAnalytics')}</h2><p className="mt-1 text-[12px] font-medium text-stone-400">{t(summary.sessionCount === 1 ? 'sessions.countIndexedOne' : 'sessions.countIndexed', { count: summary.sessionCount.toLocaleString('en-US') })}{state.loading ? t('sessions.updating') : ''}</p></div><span className="rounded-full bg-stone-100 px-2.5 py-1 text-[10px] font-semibold text-stone-500">{t('sessions.localSessionRecords')}</span></div>
-    {data.sourceErrors?.length ? <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{t('sessions.sourcesIncomplete', { errors: data.sourceErrors.map(error => `${error.agent}: ${error.message}`).join('; ') })}</p> : null}
+    {data.sourceErrors?.length ? <DismissibleNotice message={t('sessions.sourcesIncomplete', { errors: data.sourceErrors.map(error => `${error.agent}: ${error.message}`).join('; ') })} /> : null}
     {summary.costAvailable === false && <p role="status" className="text-xs text-amber-700">{t('sessions.pricesUnavailable')}</p>}
     {state.error && <div role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{state.error}<button onClick={state.retry} disabled={state.loading} className="ml-3 underline">{t('common.retry')}</button></div>}
     <div className="flex flex-wrap items-center gap-3 rounded-xl bg-white p-3 text-xs">

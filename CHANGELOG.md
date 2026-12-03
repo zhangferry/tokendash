@@ -1,6 +1,6 @@
 # Changelog
 
-### v1.12.2
+### v1.13.0 (unreleased)
 - **Compact Coding Plan quotas (macOS)** — the menu bar popover now shows every provider as one row with shared 5h / Weekly columns instead of a card per provider: percentages, thin usage bars and per-provider reset countdowns line up so the tightest window is visible at a glance; providers with several model families get an indented row each, and a provider that is not reporting shows its reason inline.
 ### v1.12.1
 - **No blank Settings window on launch (macOS)** — the desktop app no longer opens an empty 900×450 "Settings" window every time it starts or is re-opened. The menu bar app now uses a pure AppKit lifecycle instead of a placeholder SwiftUI Settings scene; text field shortcuts (cut/copy/paste/select all) and ⌘Q keep working through a minimal main menu.

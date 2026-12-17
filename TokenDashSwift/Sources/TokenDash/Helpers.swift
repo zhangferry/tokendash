@@ -24,10 +24,8 @@ extension Color {
     static let barTrackColor: Color = .primary.opacity(0.04)
     static let secondaryLabel: Color = .primary.opacity(0.45)
     static let tertiaryLabel: Color = .primary.opacity(0.3)
-    // Use the system semantic surface so appearance changes are resolved by
-    // SwiftUI/AppKit instead of maintaining a parallel light/dark palette.
-    static let popoverBackground = Color(nsColor: .windowBackgroundColor)
-    static let headerBackground = Color(nsColor: .windowBackgroundColor)
+    // Settings, its sticky header and both configuration sheets share the home surface.
+    static let popoverBackground = Color.planSurface
 }
 
 // MARK: - Number formatting
@@ -58,6 +56,15 @@ func formatCost(_ cost: Double, currency: SettingsStore.Currency, rate: Double) 
     return String(format: "\(symbol)%.0f", amount)
 }
 
+/// The model table needs cent precision, including for very small requests.
+func formatPanelCost(_ cost: Double) -> String {
+    let currency = SettingsStore.shared.effectiveCurrency
+    let amount = currency == .cny ? cost * SettingsStore.shared.exchangeRate : cost
+    if amount > 0 && amount < 0.01 { return "<\(currency.symbol)0.01" }
+    if amount >= 100_000 { return currency.symbol + formatTokens(Int(amount)) }
+    return currency.symbol + String(format: "%.2f", amount)
+}
+
 func formatPercent(_ value: Double) -> String {
     String(format: "%.1f%%", value)
 }
@@ -67,7 +74,7 @@ func formatProjectName(_ path: String) -> String {
     return parts.last ?? path
 }
 
-/// Shorten a model id for display: claude-sonnet-4-6 → "Sonnet 4", GLM-5.1 → "GLM-5.1".
+/// Shorten a model id for display: claude-sonnet-4-6 → "Sonnet 4.6", GLM-5.1 → "GLM-5.1".
 func shortModelName(_ id: String) -> String {
     let lower = id.lowercased()
     let type: String
@@ -76,8 +83,8 @@ func shortModelName(_ id: String) -> String {
     else if lower.contains("haiku") { type = "Haiku" }
     else { return id }  // non-Claude (GLM, gpt, …): show as-is
     // First version number (4, 4.6, 3.5, …)
-    if let m = id.range(of: #"\d+(\.\d+)?"#, options: .regularExpression) {
-        return "\(type) \(id[m])"
+    if let m = id.range(of: #"\d+(?:[.-]\d{1,2}(?!\d))?"#, options: .regularExpression) {
+        return type + " " + id[m].replacingOccurrences(of: "-", with: ".")
     }
     return type
 }

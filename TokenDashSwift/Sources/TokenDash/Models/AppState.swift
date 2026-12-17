@@ -21,6 +21,8 @@ import Combine
     var isLoading = true
     var isRefreshing = false
     var lastUpdatedAt: Date?
+    /// Includes the warm-up render, which must not advance the automatic refresh throttle.
+    var usageUpdatedAt: Date?
     var cacheRate: Double = 0
     var todaySummary: TodaySummary?
     var hourlyData: [TimeBucket] = []
@@ -32,6 +34,8 @@ import Combine
     var models: [ModelRow] = []
     var trend: [TrendPoint] = []
     var quotas: [QuotaSnapshot] = []
+    enum QuotaLoadState { case loading, loaded, failed }
+    var quotaLoadState: QuotaLoadState = .loading
 
     // Settings
     var isLaunchAtLoginEnabled = false

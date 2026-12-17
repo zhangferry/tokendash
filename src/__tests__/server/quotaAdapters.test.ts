@@ -349,6 +349,16 @@ describe('Codex CLI discovery', () => {
     ]);
   });
 
+  it('labels a Codex 30-day window separately from a weekly window', () => {
+    const windows = normalizeCodexWindows({
+      rateLimits: {
+        primary: { usedPercent: 0, windowDurationMins: 43200 },
+        secondary: { usedPercent: 42, windowDurationMins: 10080 },
+      },
+    });
+    expect(windows.map(w => [w.label, w.durationMins])).toEqual([['30-Day', 43200], ['Weekly', 10080]]);
+  });
+
   it('keeps a zero-usage Codex weekly window when it has real reset metadata', () => {
     const windows = normalizeCodexWindows({
       rateLimitsByLimitId: {

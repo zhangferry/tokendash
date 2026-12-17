@@ -39,6 +39,7 @@ chmod +x "$APP_MACOS/$APP_NAME"
 
 # Copy the application icon used by Finder and macOS permission prompts.
 cp "$REPO_ROOT/resources/icon.icns" "$APP_RESOURCES/TokenDash.icns"
+cp -R "$REPO_ROOT/TokenDashSwift/Sources/TokenDash/Artwork" "$APP_RESOURCES/Artwork"
 # Copy Node.js server dist into Resources/server/
 SERVER_DIR="$APP_RESOURCES/server"
 node "$REPO_ROOT/scripts/stage-server.mjs" "$SERVER_DIR"

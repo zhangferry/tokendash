@@ -78,6 +78,7 @@ enum L10n {
         // Coding plan table
         case unavailable, resetsSoon, resetsCountdown, resetsAt
         // Popover / header
+        case updatedTime, tokensToday, estimatedToday, estimatedAmount, tokensAmount, quotaUnavailable
         case loadingUsageData, trend7Day, trend7DayTokens, noHistoryYet, weekAndDailyAvg, todayAt,
              refreshingUsageData, refreshUsageData, partialEstimate, cacheRate, openWebDashboard, startingService
         // Chart / usage
@@ -111,6 +112,8 @@ enum L10n {
     }
 
     static let en: [Key: String] = [
+        .updatedTime: "Updated %@", .tokensToday: "tokens today", .estimatedToday: "est. cost today",
+        .estimatedAmount: "%@ est.", .tokensAmount: "%@ tokens", .quotaUnavailable: "Couldn’t refresh coding plans",
         .refresh: "Refresh", .refreshing: "Refreshing…", .dashboard: "Dashboard", .settings: "Settings",
         .quit: "Quit", .copy: "Copy", .done: "Done", .cancel: "Cancel", .save: "Save", .close: "Close",
         .loading: "Loading…", .retry: "Retry",
@@ -130,7 +133,7 @@ enum L10n {
         .quitTokenDash: "Quit TokenDash", .editMenu: "Edit", .cut: "Cut", .copyAction: "Copy", .paste: "Paste", .selectAll: "Select All",
         // Settings
         .remove: "Remove", .general: "General", .dataSources: "Data Sources", .codingPlans: "Coding Plans", .notifications: "Notifications",
-        .aboutUpdates: "About & Updates", .backgroundRefresh: "Background Refresh", .codexDataPaths: "Codex Data Paths",
+        .aboutUpdates: "About & Updates", .backgroundRefresh: "Auto Refresh", .codexDataPaths: "Codex Data Paths",
         .apiCredentials: "API Credentials", .apiCredentialsConnected: "API Credentials · %d Connected",
         .lowQuotaAlerts: "Low Quota Alerts", .alertThreshold: "Alert Threshold", .version: "Version %@",
         .autoUpdateChecks: "Automatic Update Checks", .githubRepository: "GitHub Repository",
@@ -160,7 +163,7 @@ enum L10n {
         .loadingUsageData: "Loading usage data…", .trend7Day: "7-DAY TREND", .trend7DayTokens: "7-DAY TOKENS",
         .noHistoryYet: "No history yet.", .weekAndDailyAvg: "%@ wk · %@/day", .todayAt: "Today · %@",
         .refreshingUsageData: "Refreshing usage data…", .refreshUsageData: "Refresh usage data",
-        .partialEstimate: "Partial estimate", .cacheRate: "cache %@", .openWebDashboard: "Open web dashboard",
+        .partialEstimate: "Partial estimate", .cacheRate: "%@ cache", .openWebDashboard: "Open web dashboard",
         .startingService: "Starting service…",
         // Chart / usage
         .noUsageYet: "No usage yet", .noUsageYetSentence: "No usage yet.",
@@ -182,6 +185,8 @@ enum L10n {
     ]
 
     static let zhHans: [Key: String] = [
+        .updatedTime: "%@ 更新", .tokensToday: "今日 Token", .estimatedToday: "今日预估费用",
+        .estimatedAmount: "预估 %@", .tokensAmount: "%@ Token", .quotaUnavailable: "暂时无法刷新套餐额度",
         .refresh: "刷新", .refreshing: "刷新中…", .dashboard: "仪表盘", .settings: "设置",
         .quit: "退出", .copy: "复制", .done: "完成", .cancel: "取消", .save: "保存", .close: "关闭",
         .loading: "加载中…", .retry: "重试",

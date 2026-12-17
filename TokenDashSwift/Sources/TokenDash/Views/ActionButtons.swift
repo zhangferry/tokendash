@@ -6,45 +6,46 @@ func dashboardURL(port: Int) -> URL? {
 }
 
 struct ActionButtons: View {
+    let showCost: Bool
+    let weekHeight: CGFloat
     @Environment(AppState.self) private var state
     @State private var isDashboardHovered = false
-    @State private var isSettingsHovered = false
+    @State private var hoveredDate: String?
 
     var body: some View {
-        HStack(spacing: 0) {
-            Button {
-                guard state.isDaemonReady, let url = dashboardURL(port: state.daemonPort) else { return }
-                NSWorkspace.shared.open(url)
-            } label: {
-                Label(L10n.t(.dashboard), systemImage: "chart.bar")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.primary.opacity(isDashboardHovered ? 0.65 : 0.45))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 32)
-                    .background(isDashboardHovered ? Color.primary.opacity(0.04) : Color.clear)
+        let trend = TrendSection(trend: state.trend, showCost: showCost, expandedHeight: weekHeight, hoveredDate: $hoveredDate)
+        return VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                trend
+                Color.planRule.frame(width: 0.5, height: 22)
+                dashboardButton
             }
-            .buttonStyle(.plain)
-            .disabled(!state.isDaemonReady)
-            .help(state.isDaemonReady ? L10n.t(.openWebDashboard) : L10n.t(.startingService))
-            .onHover { hovering in isDashboardHovered = hovering }
-
-            Rectangle()
-                .fill(Color.dividerColor)
-                .frame(width: 0.5)
-
-            Button {
-                state.showSettings = true
-            } label: {
-                Label(L10n.t(.settings), systemImage: "gearshape")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.primary.opacity(isSettingsHovered ? 0.65 : 0.45))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 32)
-                    .background(isSettingsHovered ? Color.primary.opacity(0.04) : Color.clear)
-            }
-            .buttonStyle(.plain)
-            .onHover { hovering in isSettingsHovered = hovering }
+            .frame(height: 50)
+            if weekHeight > 0 { trend.expandedBars }
         }
-        .frame(height: 32)
+        .overlay(alignment: .top) { Color.planRule.frame(height: 0.5) }
+    }
+
+    private var dashboardButton: some View {
+        Button {
+            guard state.isDaemonReady, let url = dashboardURL(port: state.daemonPort) else { return }
+            NSWorkspace.shared.open(url)
+        } label: {
+            HStack(spacing: 6) {
+                Text(L10n.t(.dashboard))
+                    .font(.system(size: 12, weight: .semibold))
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundStyle(Color.planTint)
+            .opacity(isDashboardHovered ? 0.7 : 1)
+            .fixedSize()
+            .frame(height: 32)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!state.isDaemonReady)
+        .help(state.isDaemonReady ? L10n.t(.openWebDashboard) : L10n.t(.startingService))
+        .onHover { isDashboardHovered = $0 }
     }
 }

@@ -62,18 +62,70 @@ final class UsageBucketAggregatorTests: XCTestCase {
 
     // MARK: - reaggregate (local range derivation)
 
-    func testReaggregateTodayDerivesHourBucketsFromFiveMinuteBase() {
+    func testTodayStartsAtLocalMidnightAndEndsWithCurrentHour() {
         let base = [
+            TimeBucket(start: date("2026-08-31T23:55:00"), minutes: 5, tokens: 999, isPeak: false),
+            TimeBucket(start: date("2026-09-01T00:00:00"), minutes: 5, tokens: 25, isPeak: false),
             TimeBucket(start: date("2026-09-01T09:05:00"), minutes: 5, tokens: 30, isPeak: false),
             TimeBucket(start: date("2026-09-01T09:25:00"), minutes: 5, tokens: 70, isPeak: false),
             TimeBucket(start: date("2026-09-01T10:45:00"), minutes: 5, tokens: 100, isPeak: false),
+            TimeBucket(start: date("2026-09-01T14:05:00"), minutes: 5, tokens: 15, isPeak: false),
+            TimeBucket(start: date("2026-09-01T14:55:00"), minutes: 5, tokens: 999, isPeak: false),
         ]
         let buckets = UsageBucketAggregator.reaggregate(base, to: .oneDay, now: now)
-        XCTAssertEqual(buckets.count, 24, "The 1D view must contain a complete bucket skeleton")
+        XCTAssertEqual(buckets.count, 15)
+        XCTAssertEqual(buckets.first?.start, date("2026-09-01T00:00:00"))
+        XCTAssertEqual(buckets.last?.start, date("2026-09-01T14:00:00"))
         XCTAssertTrue(buckets.allSatisfy { $0.minutes == 60 })
-        XCTAssertEqual(buckets[9].tokens, 100, "09:05 and 09:25 must merge into the 09:00 bucket")
-        XCTAssertEqual(buckets[10].tokens, 100)
-        XCTAssertEqual(buckets[14].tokens, 0, "Future hours must be zero")
+        let byStart = Dictionary(uniqueKeysWithValues: buckets.map { ($0.start, $0.tokens) })
+        XCTAssertEqual(buckets.first?.tokens, 25)
+        XCTAssertNil(byStart[date("2026-08-31T23:00:00")])
+        XCTAssertEqual(byStart[date("2026-09-01T09:00:00")], 100)
+        XCTAssertEqual(byStart[date("2026-09-01T10:00:00")], 100)
+        XCTAssertEqual(buckets.last?.tokens, 15)
+        XCTAssertEqual(buckets.reduce(0) { $0 + $1.tokens }, 240)
+    }
+
+    func testTodayResetsAtMidnightWhileShortRangesKeepYesterday() {
+        let midnight = date("2026-09-02T00:00:00")
+        let base = [
+            TimeBucket(start: date("2026-09-01T23:55:00"), minutes: 1, tokens: 500, isPeak: false),
+        ]
+        let today = UsageBucketAggregator.reaggregate(base, to: .oneDay, now: midnight)
+        XCTAssertEqual(today.map(\.start), [midnight])
+        XCTAssertEqual(today.first?.tokens, 0)
+        for range in [SettingsStore.HourlyRange.threeHours, .fifteenMinutes] {
+            let buckets = UsageBucketAggregator.reaggregate(base, to: range, now: midnight)
+            XCTAssertEqual(buckets.reduce(0) { $0 + $1.tokens }, 500)
+        }
+    }
+
+    func testClockTicksUseLocalTimeAcrossMidnight() {
+        let current = date("2026-09-02T00:07:32")
+        let threeHours = ActivityTimeAxis(range: .threeHours, first: date("2026-09-01T21:00:00"),
+                                          last: date("2026-09-02T00:00:00"), now: current)
+        XCTAssertEqual(threeHours.ticks.map(ActivityTimeAxis.label), ["21:00", "22:00", "23:00", "00:00"])
+        let realtime = ActivityTimeAxis(range: .fifteenMinutes, first: date("2026-09-01T23:52:00"),
+                                        last: date("2026-09-02T00:06:00"), now: current)
+        XCTAssertEqual(realtime.ticks.map(ActivityTimeAxis.label), ["23:52", "23:57", "00:02", "00:07"])
+    }
+
+    func testMidnightAxisNeverExtendsIntoYesterday() {
+        let midnight = date("2026-09-02T00:00:00")
+        let axis = ActivityTimeAxis(range: .oneDay, first: midnight, last: midnight, now: midnight)
+        XCTAssertEqual(axis.start, midnight)
+        XCTAssertGreaterThan(axis.end, axis.start)
+        XCTAssertEqual(axis.ticks.map(ActivityTimeAxis.label), ["00:00"])
+    }
+
+    func testHourAlignmentAcrossDaylightSavingChanges() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        let iso = ISO8601DateFormatter()
+        for time in ["2026-03-08T03:00:00-07:00", "2026-11-01T01:00:00-08:00"] {
+            let hour = try XCTUnwrap(iso.date(from: time))
+            XCTAssertEqual(UsageBucketAggregator.align(hour.addingTimeInterval(1872.5), to: 60, calendar: calendar), hour)
+        }
     }
 
     func testReaggregateThreeHoursProducesCompleteFifteenMinWindow() {

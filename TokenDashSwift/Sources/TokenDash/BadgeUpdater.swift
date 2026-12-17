@@ -45,6 +45,7 @@ import AppKit
     private var activeDetailTimer: Timer?
     private var backgroundFullTimer: Timer?
     private var pendingFreshPopoverRefresh = false
+    private var quotaGeneration = 0
 
     private var activeAgents: [String] = []
     private var isPulseSampling = false
@@ -468,6 +469,7 @@ import AppKit
             self.state.tooltipText = L10n.t(.tooltipTodayCache, tokenStr, costLabel, formatPercent(cacheRate))
                 + (status.warning.map { " | \($0)" } ?? "")
             self.state.todaySummary = summary
+            self.state.usageUpdatedAt = now()
             self.state.cacheRate = cacheRate
             self.state.errorMessage = status.warning
             if !granularityMatched {
@@ -503,12 +505,22 @@ import AppKit
     /// cache — used by the manual refresh button.
     private func refreshQuota(force: Bool) async {
         guard let api = apiClient else { return }
+        quotaGeneration += 1
+        let generation = quotaGeneration
         do {
             let quotaResp = try await api.getQuota(refresh: force)
+            guard generation == quotaGeneration else { return }
             let merged = retainUsableQuotas(quotaResp.providers, previous: state.quotas)
             state.quotas = merged
-            NotificationService.shared.evaluate(quotas: merged)
+            state.quotaLoadState = .loaded
+            let current = merged.filter { snapshot in
+                snapshot.freshness != "stale" && snapshot.status.state == "ok"
+            }
+            NotificationService.shared.evaluate(quotas: current)
         } catch {
+            guard generation == quotaGeneration else { return }
+            state.quotaLoadState = .failed
+            state.quotas = state.quotas.map { $0.stale() }
             NSLog("[TokenDash] Quota fetch failed (non-fatal): \(error)")
         }
     }
@@ -594,20 +606,15 @@ import AppKit
     }
 
     private func retainUsableQuotas(_ incoming: [QuotaSnapshot], previous: [QuotaSnapshot]) -> [QuotaSnapshot] {
-        guard !incoming.isEmpty else { return previous }
-        let previousByProvider = Dictionary(uniqueKeysWithValues: previous.map { ($0.provider, $0) })
-        var retainedProviders = Set<String>()
-        var merged = incoming.compactMap { snapshot -> QuotaSnapshot? in
-            retainedProviders.insert(snapshot.provider)
-            if snapshot.status.state == "ok", snapshot.freshness != "stale", !snapshot.windows.isEmpty {
-                return snapshot
-            }
-            return previousByProvider[snapshot.provider]
+        // A successful response is the current configuration, including when empty.
+        // Preserve last-known limits only for a provider reporting a transient error.
+        incoming.compactMap { snapshot in
+            guard snapshot.status.state != "not_configured" else { return nil }
+            guard snapshot.windows.isEmpty, snapshot.status.state != "ok",
+                  let old = previous.first(where: { $0.provider == snapshot.provider && !$0.windows.isEmpty })
+            else { return snapshot }
+            return old.stale(status: snapshot.status)
         }
-        for snapshot in previous where !retainedProviders.contains(snapshot.provider) {
-            merged.append(snapshot)
-        }
-        return merged
     }
 
     // MARK: - Data computation
@@ -648,21 +655,8 @@ import AppKit
     /// Aggregate today's per-model usage across all agents (uses modelBreakdowns
     /// that the summary loop discards), including cache reads and cache writes.
     private func computeModels(daily: [DailyResponse], today: String, complete: Bool) -> [ModelRow] {
-        var totals: [String: (tokens: Int, cost: Double, costAvailable: Bool)] = [:]
-        for data in daily {
-            guard let entry = data.daily.first(where: { $0.date == today }) else { continue }
-            for b in entry.modelBreakdowns ?? [] {
-                let name = shortModelName(b.modelName)
-                var t = totals[name] ?? (0, 0, complete)
-                t.tokens += b.inputTokens + b.outputTokens + b.cacheReadTokens + b.cacheCreationTokens
-                t.cost += b.cost
-                t.costAvailable = t.costAvailable && b.costAvailable != false
-                totals[name] = t
-            }
-        }
-        return totals.map { name, t in
-            ModelRow(name: name, tokens: t.tokens, cost: t.cost, costAvailable: t.costAvailable)
-        }.sorted { $0.tokens > $1.tokens }.prefix(5).map { $0 }
+        let entries = daily.compactMap { $0.daily.first { $0.date == today } }
+        return ModelRow.aggregate(entries, complete: complete)
     }
 
     /// Last 7 days (oldest → newest) aggregated cost + tokens across all agents.

@@ -20,9 +20,15 @@ describe('native app packaging resources', () => {
     expect(iconScript).toContain('icon_512x512@2x.png');
   });
 
-  it('uses one adaptive background token for the native popover and header', () => {
+  it('shares the adaptive home surface with settings and its sticky header', () => {
     const helpers = readFileSync('TokenDashSwift/Sources/TokenDash/Helpers.swift', 'utf8');
-    expect(helpers).toContain('Color(nsColor: .windowBackgroundColor)');
+    const home = readFileSync('TokenDashSwift/Sources/TokenDash/Views/PopoverView.swift', 'utf8');
+    const settings = readFileSync('TokenDashSwift/Sources/TokenDash/Views/SettingsView.swift', 'utf8');
+    const style = readFileSync('TokenDashSwift/Sources/TokenDash/Views/PopoverStyle.swift', 'utf8');
+    expect(style).toContain('static let planSurface = panelColor(');
+    expect(home).toContain('.background(Color.planSurface)');
+    expect(helpers).toContain('static let popoverBackground = Color.planSurface');
+    expect(settings.match(/\.background\(Color\.popoverBackground\)/g)).toHaveLength(2);
     expect(helpers).not.toContain('NSColor(name:');
     expect(helpers).not.toContain('case .light:');
     expect(helpers).not.toContain('case .dark:');

@@ -16,22 +16,20 @@ struct HourlyChartView: View {
     @Environment(AppState.self) private var state
     @Bindable private var settings = SettingsStore.shared
     @State private var hoveredBucketID: Date?
-    @Namespace private var selectorAnimation
-
-    private var range: SettingsStore.HourlyRange { settings.hourlyRange }
-
-    private var now: Date { Date() }
-
-    private var calendar: Calendar { Calendar.current }
 
     /// Effective range for rendering: the shared 5-minute base serves every
     /// range, but a legacy daemon (pre-1.9.0) leaves 60-minute buckets in the
     /// store — those only support Today, so fine-grained tabs fall back to it.
-    private var effectiveRange: SettingsStore.HourlyRange {
+    private func effectiveRange(at now: Date) -> SettingsStore.HourlyRange {
+        let range = settings.hourlyRange
         if range == .fifteenMinutes {
             // The realtime tab needs live 1-minute buckets; without them
             // (legacy daemon, fetch failure) it falls back to the 1D view.
-            return state.realtimeBuckets.first?.minutes == 1 ? .fifteenMinutes : .oneDay
+            guard let last = state.realtimeBuckets.last, last.minutes == 1,
+                  last.start >= UsageBucketAggregator.realtimeWindow(now: now).start else {
+                return .oneDay
+            }
+            return .fifteenMinutes
         }
         if range != .oneDay, data.first?.minutes == 60 {
             return .oneDay
@@ -42,221 +40,112 @@ struct HourlyChartView: View {
     // MARK: - Data view model
 
     /// Buckets for the effective range, derived locally from the shared
-    /// 5-minute base (no refetch on tab switch). Today shows elapsed hours
-    /// only; fine-grained tabs show the full rolling window.
-    private var displayBuckets: [TimeBucket] {
-        if effectiveRange == .fifteenMinutes {
-            return state.realtimeBuckets
+    /// 5-minute base for 1D and 3H, with dedicated minute samples for 15M.
+    private func displayBuckets(for range: SettingsStore.HourlyRange, at now: Date) -> [TimeBucket] {
+        if range == .fifteenMinutes {
+            let window = UsageBucketAggregator.realtimeWindow(now: now)
+            return state.realtimeBuckets.filter { $0.start >= window.start && $0.start < window.end }
         }
-        if data.first?.minutes == 60 {
-            // Legacy fallback already holds Today-shaped hour buckets.
-            let currentHourStart = calendar.dateInterval(of: .hour, for: now)?.start ?? now
-            return data.filter { $0.start <= currentHourStart }
-        }
-        var buckets = UsageBucketAggregator.reaggregate(data, to: effectiveRange, now: now)
-        if effectiveRange == .oneDay {
-            let currentHourStart = calendar.dateInterval(of: .hour, for: now)?.start ?? now
-            buckets = buckets.filter { $0.start <= currentHourStart }
-        }
-        return buckets
-    }
-
-    private var currentBucketStart: Date? {
-        UsageBucketAggregator.align(now, to: effectiveRange.bucketMinutes, calendar: calendar)
-    }
-
-    private var hoveredBucket: TimeBucket? {
-        guard let hoveredBucketID else { return nil }
-        return displayBuckets.first { $0.start == hoveredBucketID }
-    }
-
-    private var yAxisUpperBound: Int {
-        let maximum = displayBuckets.map(\.tokens).max() ?? 0
-        return max(1, Int(ceil(Double(maximum) * 1.15)))
-    }
-
-    private var xDomain: (min: Date, max: Date) {
-        switch effectiveRange {
-        case .oneDay:
-            let start = calendar.startOfDay(for: now)
-            return (start, start.addingTimeInterval(24 * 3600))
-        case .threeHours, .fifteenMinutes:
-            // Mirrors UsageBucketAggregator.reaggregate: complete coverage from
-            // the bucket containing now−window through the in-progress bucket.
-            let window: TimeInterval = effectiveRange == .threeHours ? 3 * 3600 : 15 * 60
-            let minutes = effectiveRange.bucketMinutes
-            let windowStart = UsageBucketAggregator.align(now.addingTimeInterval(-window), to: minutes, calendar: calendar)
-            let windowEnd = UsageBucketAggregator.align(now, to: minutes, calendar: calendar)
-                .addingTimeInterval(TimeInterval(minutes) * 60)
-            return (windowStart, windowEnd)
-        }
+        return UsageBucketAggregator.reaggregate(data, to: range, now: now)
     }
 
     // MARK: - Layout
 
     var body: some View {
+        let now = Date()
+        let range = effectiveRange(at: now)
+        let buckets = displayBuckets(for: range, at: now)
         VStack(alignment: .leading, spacing: 0) {
-            header
-                .padding(.bottom, 10)
+            HStack {
+                Text(L10n.t(.activity).capitalized)
+                    .font(.system(size: 15, weight: .bold))
+                Spacer()
+                modeTabs(selected: range)
+            }
+            .frame(height: 41)
 
-            if effectiveRange == .oneDay && data.allSatisfy({ $0.tokens == 0 }) {
-                emptyChart
+            if let first = buckets.first, let last = buckets.last,
+               range != .oneDay || buckets.contains(where: { $0.tokens > 0 }) {
+                chartArea(buckets, first: first, last: last, range: range, now: now)
             } else {
-                chartArea
+                emptyChart
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
+        .frame(height: 133, alignment: .top)
+        .overlay(alignment: .bottom) { Color.planRule.frame(height: 0.5) }
     }
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Text(L10n.t(.activity))
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(0.5)
-                .foregroundStyle(Color.sectionTitleColor)
-
-            Spacer()
-
-            modeTabs
-        }
-    }
-
-    /// Tabs write straight back to SettingsStore.hourlyRange — switching a
-    /// tab persists the new default range while the chart re-derives from the
-    /// shared 5-minute base instantly; a throttled refresh keeps it fresh.
-    private var modeTabs: some View {
-        HStack(spacing: 2) {
-            ForEach(SettingsStore.HourlyRange.allCases) { range in
-                Button {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                        settings.hourlyRange = range
-                    }
-                    state.badgeUpdater?.realtimeRangeDidChange()
-                    Task { @MainActor in
-                        _ = await state.badgeUpdater?.refreshOnPopoverOpenIfNeeded()
-                    }
-                } label: {
-                    Text(range.shortLabel)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(self.range == range ? Color.white : Color.secondaryLabel)
-                        .padding(.horizontal, 11)
-                        .frame(height: 24)
-                        .background {
-                            if self.range == range {
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(Color.accentGreen)
-                                    .matchedGeometryEffect(id: "hour-mode-selection", in: selectorAnimation)
-                            }
-                        }
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(self.range == range ? .isSelected : [])
+    private func modeTabs(selected range: SettingsStore.HourlyRange) -> some View {
+        let ranges = SettingsStore.HourlyRange.allCases
+        return PlanPicker(titles: ranges.map(\.shortLabel), selected: ranges.firstIndex(of: range) ?? 0) { index in
+            hoveredBucketID = nil
+            settings.hourlyRange = ranges[index]
+            state.badgeUpdater?.realtimeRangeDidChange()
+            Task { @MainActor in
+                _ = await state.badgeUpdater?.refreshOnPopoverOpenIfNeeded()
             }
         }
-        .padding(2)
-        .background(Color.primary.opacity(0.055))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .fixedSize()
-        .animation(.easeInOut(duration: 0.12), value: range)
     }
 
     // MARK: - Area chart
 
-    private var chartArea: some View {
-        Chart {
-            ForEach(displayBuckets) { bucket in
-                // Area fill
+    private func chartArea(_ buckets: [TimeBucket], first: TimeBucket, last: TimeBucket,
+                           range: SettingsStore.HourlyRange, now: Date) -> some View {
+        let selected = buckets.first { $0.start == hoveredBucketID }
+        let peak = buckets.map(\.tokens).max() ?? 0
+        let axis = ActivityTimeAxis(range: range, first: first.start, last: last.start, now: now)
+        return Chart {
+            ForEach(buckets) { bucket in
                 AreaMark(
                     x: .value("Time", bucket.start),
                     y: .value("Tokens", bucket.tokens)
                 )
                 .foregroundStyle(
                     .linearGradient(
-                        colors: [Color.accentGreen.opacity(0.3), Color.accentGreen.opacity(0.02)],
+                        colors: [Color.planFill.opacity(0.40), Color.planFill.opacity(0.015)],
                         startPoint: .top,
                         endPoint: .bottom
                     )
                 )
-                .interpolationMethod(.catmullRom)
+                .interpolationMethod(.monotone)
 
-                // Line
                 LineMark(
                     x: .value("Time", bucket.start),
                     y: .value("Tokens", bucket.tokens)
                 )
-                .foregroundStyle(Color.accentGreen)
-                .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                .interpolationMethod(.catmullRom)
-
-                // Current-bucket dot with glow (uses Chart's own coordinate system)
-                if bucket.start == currentBucketStart {
-                    PointMark(
-                        x: .value("Time", bucket.start),
-                        y: .value("Tokens", bucket.tokens)
-                    )
-                    .foregroundStyle(Color.accentGreen.opacity(0.12))
-                    .symbolSize(80)
-
-                    PointMark(
-                        x: .value("Time", bucket.start),
-                        y: .value("Tokens", bucket.tokens)
-                    )
-                    .foregroundStyle(Color.accentGreen)
-                    .symbolSize(20)
-                }
+                .foregroundStyle(Color.planTint)
+                .lineStyle(StrokeStyle(lineWidth: 1.65, lineCap: .round, lineJoin: .round))
+                .interpolationMethod(.monotone)
             }
 
-            if let hoveredBucket {
-                RuleMark(x: .value("Selected time", hoveredBucket.start))
-                    .foregroundStyle(.secondary.opacity(0.25))
+            PointMark(x: .value("Time", last.start), y: .value("Tokens", last.tokens))
+                .foregroundStyle(Color.planTint)
+                .symbolSize(48)
+
+            if let selected {
+                RuleMark(x: .value("Selected time", selected.start))
+                    .foregroundStyle(Color.planSecondary.opacity(0.35))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
 
                 PointMark(
-                    x: .value("Selected time", hoveredBucket.start),
-                    y: .value("Selected tokens", hoveredBucket.tokens)
+                    x: .value("Selected time", selected.start),
+                    y: .value("Selected tokens", selected.tokens)
                 )
-                .foregroundStyle(Color.accentGreen)
+                .foregroundStyle(Color.planTint)
                 .symbolSize(34)
-                .annotation(position: .top, spacing: 6) {
-                    hoverLabel(for: hoveredBucket)
+                .annotation(position: .top, spacing: 5,
+                            overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                    hoverLabel(for: selected).fixedSize().allowsHitTesting(false)
                 }
             }
         }
-        .chartXScale(domain: xDomain.min...xDomain.max)
-        .chartYScale(domain: 0...yAxisUpperBound)
-        .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                    .foregroundStyle(.primary.opacity(0.05))
-                AxisValueLabel {
-                    if let tokens = value.as(Int.self) {
-                        Text(formatTokens(tokens))
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(Color.tertiaryLabel)
-                    }
-                }
-            }
-        }
+        .chartXScale(domain: axis.start...axis.end)
+        .chartYScale(domain: 0...max(1, Int(ceil(Double(peak) * 1.10))))
+        .chartYAxis(.hidden)
         .chartXAxis {
-            AxisMarks(values: xAxisValues) { value in
-                if let date = value.as(Date.self) {
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [3, 3]))
-                        .foregroundStyle(.primary.opacity(0.03))
-                    AxisValueLabel {
-                        Text(xAxisLabel(for: date))
-                            .font(.system(size: 9, weight: date == currentBucketStart ? .semibold : .medium))
-                            .foregroundStyle(timeLabelColor(for: date))
-                            // Edge ticks sit near the domain boundary, where the
-                            // axis gives the label a slot narrower than "HH:mm"
-                            // and truncates it to "..". fixedSize renders the
-                            // full time past the slot; the offset keeps the
-                            // outer half inside the chart bounds.
-                            .fixedSize(horizontal: true, vertical: false)
-                            .offset(x: edgeLabelOffset(for: date))
-                    }
-                }
+            AxisMarks(values: axis.ticks) { _ in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.6, dash: [2, 2]))
+                    .foregroundStyle(Color.planSecondary.opacity(0.28))
             }
         }
         .chartOverlay { proxy in
@@ -265,90 +154,39 @@ struct HourlyChartView: View {
                     .fill(.clear)
                     .contentShape(Rectangle())
                     .onContinuousHover { phase in
-                        switch phase {
-                        case .active(let location):
-                            updateHoveredBucket(at: location, proxy: proxy, geometry: geometry)
-                        case .ended:
+                        guard case let .active(location) = phase, let plot = proxy.plotFrame,
+                              let date: Date = proxy.value(atX: location.x - geometry[plot].minX) else {
                             hoveredBucketID = nil
+                            return
                         }
+                        let nearest = buckets.min {
+                            abs($0.start.timeIntervalSince(date)) < abs($1.start.timeIntervalSince(date))
+                        }
+                        hoveredBucketID = nearest?.start
                     }
             }
         }
-        .frame(height: 110)
-    }
-
-    // MARK: - X axis values & labels
-
-    /// Fine-grained tabs: the first/last tick labels sit exactly on the plot
-    /// edges, so their outer half gets clipped ("22:4.."). Nudge edge labels
-    /// inward by half a label width; middle labels stay centered on their tick.
-    private func edgeLabelOffset(for date: Date) -> CGFloat {
-        guard effectiveRange != .oneDay else { return 0 }
-        if date == xAxisValues.last { return -13 }
-        if date == xAxisValues.first { return 13 }
-        return 0
-    }
-
-    private var xAxisValues: [Date] {
-        switch effectiveRange {
-        case .oneDay:
-            let start = calendar.startOfDay(for: now)
-            return [0, 3, 6, 9, 12, 15, 18, 21].compactMap {
-                calendar.date(byAdding: .hour, value: $0, to: start)
+        .frame(height: 65)
+        .padding(.bottom, 19)
+        .overlay(alignment: .bottom) {
+            GeometryReader { geo in
+                ForEach(axis.ticks, id: \.self) { tick in
+                    let x = geo.size.width * tick.timeIntervalSince(axis.start) / axis.end.timeIntervalSince(axis.start)
+                    Text(ActivityTimeAxis.label(for: tick))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.planSecondary)
+                        .position(x: min(max(x, 9), geo.size.width - 9), y: 12)
+                }
             }
-        case .threeHours, .fifteenMinutes:
-            let step: TimeInterval = effectiveRange == .threeHours ? 60 * 60 : 5 * 60
-            var values: [Date] = []
-            var cursor = xDomain.min
-            while cursor <= xDomain.max {
-                values.append(cursor)
-                cursor = cursor.addingTimeInterval(step)
-            }
-            return values
+            .frame(height: 19)
         }
-    }
-
-    private func xAxisLabel(for date: Date) -> String {
-        axisFormatter.string(from: date)
-    }
-
-    private func timeLabelColor(for date: Date) -> Color {
-        if date == currentBucketStart { return Color.accentGreen }
-        if date > now { return Color.futureLabelColor }
-        return Color.tertiaryLabel
-    }
-
-    // MARK: - Hover
-
-    private func updateHoveredBucket(
-        at location: CGPoint,
-        proxy: ChartProxy,
-        geometry: GeometryProxy
-    ) {
-        guard let plotFrame = proxy.plotFrame else {
-            hoveredBucketID = nil
-            return
-        }
-
-        let frame = geometry[plotFrame]
-        guard frame.contains(location) else {
-            hoveredBucketID = nil
-            return
-        }
-
-        let plotX = location.x - frame.minX
-        guard let date: Date = proxy.value(atX: plotX) else {
-            hoveredBucketID = nil
-            return
-        }
-
-        let aligned = UsageBucketAggregator.align(date, to: effectiveRange.bucketMinutes, calendar: calendar)
-        hoveredBucketID = displayBuckets.contains { $0.start == aligned } ? aligned : nil
+        .padding(.horizontal, 7)
     }
 
     private func hoverLabel(for bucket: TimeBucket) -> some View {
         VStack(spacing: 1) {
-            Text(bucketLabel(for: bucket))
+            Text(ActivityTimeAxis.label(for: bucket.start))
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(.secondary)
             Text(L10n.t(.tokensCount, formatTokens(bucket.tokens)))
@@ -364,39 +202,6 @@ struct HourlyChartView: View {
         }
     }
 
-    /// Today buckets are hour-aligned, so "HH:mm" renders "HH:00" there and
-    /// stays correct for sub-hour buckets on fine-grained tabs.
-    private func bucketLabel(for bucket: TimeBucket) -> String {
-        Self.formatters(for: uiLocale()).minute.string(from: bucket.start)
-    }
-
-    // MARK: - Formatting
-
-    /// Cached per-language formatters — building a DateFormatter inside
-    /// axis-label closures would repeat on every hover-driven re-render. Both
-    /// patterns are numeric, so one POSIX formatter per language serves both.
-    private static var formatters: [String: (hour: DateFormatter, minute: DateFormatter)] = [:]
-    private static var formatterLock = NSLock()
-
-    private static func formatters(for locale: Locale) -> (hour: DateFormatter, minute: DateFormatter) {
-        formatterLock.lock()
-        defer { formatterLock.unlock() }
-        if let cached = formatters[locale.identifier] { return cached }
-        let hour = DateFormatter()
-        hour.locale = locale
-        hour.dateFormat = "H"
-        let minute = DateFormatter()
-        minute.locale = locale
-        minute.dateFormat = "HH:mm"
-        formatters[locale.identifier] = (hour, minute)
-        return (hour, minute)
-    }
-
-    private var axisFormatter: DateFormatter {
-        let f = Self.formatters(for: uiLocale())
-        return effectiveRange == .oneDay ? f.hour : f.minute
-    }
-
     // MARK: - Empty state
 
     private var emptyChart: some View {
@@ -409,7 +214,45 @@ struct HourlyChartView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 20)
+        .frame(height: 84)
+    }
+}
+
+/// Use the same local clock for grid lines, tick labels and hover details.
+struct ActivityTimeAxis {
+    let start: Date
+    let end: Date
+    let ticks: [Date]
+
+    init(range: SettingsStore.HourlyRange, first: Date, last: Date, now: Date) {
+        // Keep the 15-minute scale stable if the latest fetch is a minute behind.
+        let latest = range == .fifteenMinutes
+            ? UsageBucketAggregator.align(now, to: 1, calendar: .current) : last
+        start = range == .fifteenMinutes ? latest.addingTimeInterval(-15 * 60) : first
+        // The first hour of today has only one point. Keep its domain inside today.
+        end = latest == start ? max(now, start.addingTimeInterval(1)) : latest
+        let span = latest.timeIntervalSince(start)
+        let step: TimeInterval
+        switch range {
+        case .oneDay:
+            let hours = span / 3600
+            step = (hours <= 5 ? 1 : hours <= 10 ? 2 : hours <= 15 ? 3 : 6) * 3600
+        case .threeHours: step = 3600
+        case .fifteenMinutes: step = 300
+        }
+        var dates: [Date] = []
+        var cursor = start
+        // Leave enough room for the right-aligned clock at the last point.
+        while latest.timeIntervalSince(cursor) > span * 0.15 {
+            dates.append(cursor)
+            cursor = cursor.addingTimeInterval(step)
+        }
+        ticks = dates + [latest]
+    }
+
+    static func label(for date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 }
 

@@ -81,6 +81,34 @@ final class BadgeUpdaterModeTests: XCTestCase {
         XCTAssertEqual(lastQuotaRefresh, true, "Manual refresh must force a quota refresh")
         XCTAssertNotNil(state.lastUpdatedAt, "Completed manual refresh must record its timestamp")
         XCTAssertFalse(state.isRefreshing, "Completed manual refresh must clear the loading state")
+        XCTAssertEqual(state.quotaLoadState, .loaded)
+    }
+
+    func testSuccessfulEmptyQuotaResponseRemovesPreviousPlan() async {
+        let state = AppState()
+        state.quotas = [testPlan]
+        let updater = BadgeUpdater(state: state, client: MockAPIClient())
+        await updater.performFullUpdate(forceRefresh: false, forceQuota: true)
+        XCTAssertTrue(state.quotas.isEmpty)
+        XCTAssertEqual(state.quotaLoadState, .loaded)
+    }
+
+    func testOfflineQuotaKeepsPreviousWindowsMarkedStale() async {
+        let state = AppState()
+        state.quotas = [testPlan]
+        let updater = BadgeUpdater(state: state, client: MockAPIClient(quotaResponse: nil))
+        await updater.performFullUpdate(forceRefresh: false, forceQuota: true)
+        XCTAssertEqual(state.quotaLoadState, .failed)
+        XCTAssertEqual(state.quotas.first?.freshness, "stale")
+        XCTAssertEqual(state.quotas.first?.windows.first?.usedPercent, 32)
+    }
+
+    private var testPlan: QuotaSnapshot {
+        let window = QuotaWindow(id: "monthly", label: "30-Day", usedPercent: 32, remainingPercent: 68,
+                                 used: nil, limit: nil, durationMins: 43200, resetsAt: nil, isUnlimited: nil, modelName: nil)
+        return QuotaSnapshot(provider: "codex", displayName: "OpenAI Codex", planName: nil,
+                             fetchedAt: "", freshness: "fresh", windows: [window],
+                             status: .init(state: "ok", message: nil, category: nil))
     }
 
     func testCacheServedLaunchPrimeDoesNotThrottleFirstPopoverRefresh() async throws {
@@ -99,6 +127,7 @@ final class BadgeUpdaterModeTests: XCTestCase {
         let launchDailyRefresh = await mock.lastDailyRefresh
         XCTAssertEqual(launchDailyRefresh, false, "launch warm-up must stay cache-served")
         XCTAssertNil(state.lastUpdatedAt, "cache-served launch warm-up must not start the popover fresh-data throttle")
+        XCTAssertEqual(state.usageUpdatedAt, now)
 
         now.addTimeInterval(60)
         let refreshedOnOpen = await updater.refreshOnPopoverOpenIfNeeded()
@@ -319,7 +348,7 @@ final class BadgeUpdaterModeTests: XCTestCase {
 
 /// 计数型 mock — 记录每个端点被调用的次数与关键参数，供模式断言。
 actor MockAPIClient: APIClientProtocol {
-    private let quotaResponse: QuotaResponse
+    private let quotaResponse: QuotaResponse?
     private(set) var agents = 0
     private(set) var daily = 0
     private(set) var blocks = 0
@@ -335,7 +364,7 @@ actor MockAPIClient: APIClientProtocol {
         let projects: Int; let quota: Int
     }
 
-    init(quotaResponse: QuotaResponse = QuotaResponse(providers: [])) {
+    init(quotaResponse: QuotaResponse? = QuotaResponse(providers: [])) {
         self.quotaResponse = quotaResponse
     }
 
@@ -366,6 +395,7 @@ actor MockAPIClient: APIClientProtocol {
     func getQuota(refresh: Bool) async throws -> QuotaResponse {
         quota += 1
         lastQuotaRefresh = refresh
+        guard let quotaResponse else { throw URLError(.notConnectedToInternet) }
         return quotaResponse
     }
 }

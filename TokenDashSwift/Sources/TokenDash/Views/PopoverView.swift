@@ -1,21 +1,61 @@
 import SwiftUI
 
+/// At normal density the plans and models split 332 pt. On quieter days
+/// give the spare room to a labelled week chart, then shrink the panel.
+struct PanelLayout {
+    let plans: CodingPlanSection
+    let warning: String?
+    let showCost: Bool
+    let modelsHeight: CGFloat
+    let weekHeight: CGFloat
+    let height: CGFloat
+
+    init(state: AppState) {
+        plans = CodingPlanSection(quotas: state.quotas)
+        showCost = state.quotaLoadState == .loaded && plans.rows.isEmpty && state.todaySummary?.costAvailable == true
+        warning = state.errorMessage ?? (state.quotaLoadState == .failed && plans.rows.isEmpty
+            ? L10n.t(.quotaUnavailable) : nil)
+        let available = 332 - plans.preferredHeight - (warning == nil ? 0 : 26)
+        let count = state.models.count
+        let natural = count <= 1 ? 136 : count == 2 ? 166 : 100 + 42 * CGFloat(count)
+        let loading = state.isLoading || state.quotaLoadState == .loading
+        let spare = loading ? 0 : max(0, available - natural)
+        let hasHistory = state.trend.contains { $0.tokens > 0 || $0.cost > 0 }
+        weekHeight = hasHistory && spare >= 72 ? min(124, spare) : 0
+        modelsHeight = available - spare
+        height = state.showSettings ? PopoverView.panelSize.height : PopoverView.panelSize.height - spare + weekHeight
+    }
+}
+
 struct PopoverView: View {
+    static let panelSize = NSSize(width: 380, height: 650)
     @Environment(AppState.self) private var state
-    @Bindable var settings = SettingsStore.shared
+    @Environment(\.colorScheme) private var systemScheme
+    @Bindable private var settings = SettingsStore.shared
+    var onHeightChange: (CGFloat) -> Void = { _ in }
 
     var body: some View {
-        Group {
+        let layout = PanelLayout(state: state)
+        return Group {
             if state.showSettings {
                 SettingsView()
             } else {
-                mainContent
+                GeometryReader { proxy in
+                    if proxy.size.height < layout.height {
+                        ScrollView { mainContent(layout) }
+                    } else {
+                        mainContent(layout)
+                    }
+                }
+                .background(Color.planSurface)
+                .foregroundStyle(Color.planInk)
             }
         }
-        .frame(width: 380)
-        .background(Color.popoverBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .frame(width: Self.panelSize.width)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .environment(\.colorScheme, resolvedScheme ?? systemScheme)
         .preferredColorScheme(resolvedScheme)
+        .onChange(of: layout.height, initial: true) { _, height in onHeightChange(height) }
     }
 
     private var resolvedScheme: ColorScheme? {
@@ -26,113 +66,32 @@ struct PopoverView: View {
         }
     }
 
-    private var mainContent: some View {
+    private func mainContent(_ layout: PanelLayout) -> some View {
         VStack(spacing: 0) {
-            HeaderView(
-                summary: state.todaySummary,
-                cacheRate: state.cacheRate,
-                isRefreshing: state.isRefreshing,
-                onRefresh: { state.badgeUpdater?.refreshNow() }
-            )
-
-            if let error = state.errorMessage {
-                errorBanner(error)
+            HeaderView(showCost: layout.showCost)
+            VStack(spacing: 0) {
+                if let warning = layout.warning {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.orange)
+                        .lineLimit(1).help(warning)
+                        .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+                }
+                if state.isLoading && state.todaySummary == nil {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(L10n.t(.loadingUsageData)).font(.callout)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    HourlyChartView(data: state.hourlyData, pulseSamples: state.pulseSamples)
+                    layout.plans
+                    UsageSection(summary: state.todaySummary, models: state.models, height: layout.modelsHeight)
+                }
+                ActionButtons(showCost: layout.showCost, weekHeight: layout.weekHeight)
             }
-
-            if state.isLoading {
-                loadingContent
-            } else {
-                HourlyChartView(data: state.hourlyData, pulseSamples: state.pulseSamples)
-                    .sectionDivider()
-
-                UsageSection(summary: state.todaySummary, models: state.models)
-                    .sectionDivider()
-
-                TrendSection(trend: state.trend)
-                    .sectionDivider()
-
-                CodingPlanSection(quotas: state.quotas)
-            }
-
-            ActionButtons()
-                .frame(height: 32)
-                .topDivider()
+            .padding(.horizontal, 17)
         }
-    }
-
-    private var loadingContent: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                ProgressView()
-                    .controlSize(.small)
-                Text(L10n.t(.loadingUsageData))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 9)
-
-            loadingSection(title: L10n.t(.activity), rows: 3, rowHeight: 18)
-                .sectionDivider()
-            loadingSection(title: L10n.t(.usage), rows: 3, rowHeight: 14)
-                .sectionDivider()
-            loadingSection(title: L10n.t(.trend7Day), rows: 2, rowHeight: 16)
-                .sectionDivider()
-            loadingSection(title: L10n.t(.codingPlan), rows: 2, rowHeight: 18)
-        }
-    }
-
-    private func loadingSection(title: String, rows: Int, rowHeight: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(0.5)
-                .foregroundStyle(Color.sectionTitleColor)
-
-            ForEach(0..<rows, id: \.self) { index in
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(Color.primary.opacity(index == 0 ? 0.09 : 0.055))
-                    .frame(width: index == rows - 1 ? 220 : nil, height: rowHeight)
-                    .frame(maxWidth: index == rows - 1 ? nil : .infinity, alignment: .leading)
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 11)
-    }
-
-    private func errorBanner(_ message: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 10))
-            Text(message)
-                .font(.system(size: 11, weight: .medium))
-        }
-        .foregroundStyle(.red.opacity(0.8))
-        .padding(.horizontal, 18)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.red.opacity(0.04))
-    }
-}
-
-// MARK: - Divider helpers
-
-extension View {
-    func sectionDivider() -> some View {
-        self.overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color.dividerColor)
-                .frame(height: 0.5)
-                .padding(.horizontal, 20)
-        }
-    }
-
-    func topDivider() -> some View {
-        self.overlay(alignment: .top) {
-            Rectangle()
-                .fill(Color.dividerColor)
-                .frame(height: 0.5)
-        }
+        .frame(width: Self.panelSize.width, height: layout.height)
     }
 }

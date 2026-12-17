@@ -1,8 +1,7 @@
 import Foundation
 
 /// Aggregates daemon blocks into a single 5-minute bucket base and derives
-/// every chart range (Today / 3H / 1H) from it locally — one fetch serves all
-/// tabs, so switching ranges is instant with no refetch gap.
+/// today's hourly chart and the rolling 3H chart locally. The live 15M chart uses one-minute samples.
 /// Pure functions so they are directly unit-testable without the network layer.
 enum UsageBucketAggregator {
 
@@ -76,24 +75,22 @@ enum UsageBucketAggregator {
     /// The chart detects the 60-minute buckets and renders the Today view.
     static func legacyHourBuckets(_ responses: [BlocksResponse], now: Date) -> [TimeBucket] {
         let calendar = Calendar.current
-        let dayStart = calendar.startOfDay(for: now)
-        let dayEnd = dayStart.addingTimeInterval(24 * 3600)
+        guard let day = calendar.dateInterval(of: .day, for: now) else { return [] }
 
         var totals: [Date: Int] = [:]
         for response in responses {
             for block in response.blocks {
                 guard let start = ISO8601LocalFormatter.date(from: block.startTime) else { continue }
-                guard start >= dayStart, start < dayEnd else { continue }
+                guard start >= day.start, start < day.end else { continue }
                 totals[align(start, to: 60, calendar: calendar), default: 0] += block.totalTokens
             }
         }
         return skeletonBuckets(
-            from: dayStart, to: dayEnd, minutes: 60, totals: totals, calendar: calendar)
+            from: day.start, to: day.end, minutes: 60, totals: totals, calendar: calendar)
     }
 
     /// Derives the buckets for any chart range from the shared 5-minute base.
-    /// Always returns the full window skeleton (zero buckets included); the
-    /// Today view additionally filters to elapsed hours at render time.
+    /// Fill gaps with zeros up to and including the current bucket.
     /// 60-minute input (legacy fallback) only supports `.oneDay`.
     static func reaggregate(
         _ base: [TimeBucket],
@@ -103,26 +100,23 @@ enum UsageBucketAggregator {
         let calendar = Calendar.current
         let bucketMinutes = range.bucketMinutes
 
-        let windowStart: Date
-        let windowEnd: Date
+        let cutoff: Date
         switch range {
         case .oneDay:
-            windowStart = calendar.startOfDay(for: now)
-            windowEnd = windowStart.addingTimeInterval(24 * 3600)
+            cutoff = calendar.startOfDay(for: now)
         case .threeHours, .fifteenMinutes:
-            // Complete coverage: the first bucket fully contains now−window,
-            // the last bucket is the in-progress one containing now. That is
-            // one bucket more than a window-width fit — one extra beats
-            // dropping the oldest bucket's usage on the floor.
-            let windowSeconds: TimeInterval = range == .threeHours ? 3 * 3600 : 15 * 60
-            windowStart = align(now.addingTimeInterval(-windowSeconds), to: bucketMinutes, calendar: calendar)
-            windowEnd = align(now, to: bucketMinutes, calendar: calendar)
-                .addingTimeInterval(TimeInterval(bucketMinutes) * 60)
+            // The rolling windows can include yesterday. Exclude earlier
+            // samples from the partial first bucket.
+            let seconds: TimeInterval = range == .threeHours ? 3 * 3600 : 15 * 60
+            cutoff = align(now.addingTimeInterval(-seconds), to: base.first?.minutes ?? 5, calendar: calendar)
         }
+        let windowStart = align(cutoff, to: bucketMinutes, calendar: calendar)
+        let windowEnd = align(now, to: bucketMinutes, calendar: calendar)
+            .addingTimeInterval(TimeInterval(bucketMinutes) * 60)
 
         var totals: [Date: Int] = [:]
         for bucket in base {
-            guard bucket.start >= windowStart, bucket.start < windowEnd else { continue }
+            guard bucket.start >= cutoff, bucket.start <= now else { continue }
             totals[align(bucket.start, to: bucketMinutes, calendar: calendar), default: 0] += bucket.tokens
         }
         return skeletonBuckets(
@@ -131,17 +125,12 @@ enum UsageBucketAggregator {
     }
 
     /// Floors a date onto the local wall-clock minute grid (11:37 -> 11:30
-    /// for 15-minute buckets), matching how the daemon coarsens its 5-minute
-    /// base buckets. `Calendar.dateInterval(of:value:for:)` is unavailable in
-    /// this SDK, so the floor is computed from the minute-of-day.
-    /// Internal: shared with HourlyChartView so hover alignment and the
-    /// aggregation use one identical floor.
+    /// for 15-minute buckets). Subtract the offset within the hour, since
+    /// elapsed time from midnight may differ from wall time on DST days.
     static func align(_ date: Date, to minutes: Int, calendar: Calendar) -> Date {
-        let dayStart = calendar.startOfDay(for: date)
-        let comps = calendar.dateComponents([.hour, .minute], from: date)
-        let minuteOfDay = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
-        let alignedMinute = minuteOfDay - minuteOfDay % minutes
-        return dayStart.addingTimeInterval(TimeInterval(alignedMinute * 60))
+        let minuteStart = calendar.dateInterval(of: .minute, for: date)?.start ?? date
+        let offset = calendar.component(.minute, from: date) % minutes
+        return minuteStart.addingTimeInterval(-TimeInterval(offset * 60))
     }
 
     private static func skeletonBuckets(

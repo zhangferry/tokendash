@@ -116,6 +116,11 @@ struct QuotaSnapshot: Codable, Identifiable {
     let windows: [QuotaWindow]
     let status: QuotaProviderStatus
     var id: String { provider }
+
+    func stale(status: QuotaProviderStatus? = nil) -> QuotaSnapshot {
+        QuotaSnapshot(provider: provider, displayName: displayName, planName: planName,
+                      fetchedAt: fetchedAt, freshness: "stale", windows: windows, status: status ?? self.status)
+    }
 }
 
 struct QuotaWindow: Codable, Identifiable {
@@ -148,9 +153,13 @@ struct QuotaCredentialValidationResponse: Codable {
 /// One model's share of today's usage (aggregated across all agents).
 struct ModelRow: Identifiable {
     let name: String
-    let tokens: Int
-    let cost: Double
+    var tokens: Int
+    var cost: Double
     var costAvailable: Bool = true
+    var inputTokens: Int = 0
+    var outputTokens: Int = 0
+    var cacheReadTokens: Int = 0
+    var cacheWriteTokens: Int = 0
     var id: String { name }
 }
 

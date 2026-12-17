@@ -2,6 +2,23 @@ import XCTest
 @testable import TokenDash
 
 final class HelpersFormattingTests: XCTestCase {
+    func testPanelKeepsCentsAndMinorModelVersions() {
+        let symbol = SettingsStore.shared.effectiveCurrency.symbol
+        XCTAssertEqual(formatPanelCost(0.0001), "<" + symbol + "0.01")
+        XCTAssertEqual(formatPanelCost(0), symbol + "0.00")
+        XCTAssertEqual(shortModelName("claude-sonnet-4-6"), "Sonnet 4.6")
+        XCTAssertEqual(shortModelName("claude-sonnet-4-20250514"), "Sonnet 4")
+    }
+
+    func testPanelResourcesAreBundled() {
+        XCTAssertNotNil(PlanArtwork.day)
+        XCTAssertNotNil(PlanArtwork.night)
+        for provider in ["codex", "glm", "antigravity"] {
+            XCTAssertNotNil(PlanArtwork.provider(provider, dark: false))
+            XCTAssertNotNil(PlanArtwork.provider(provider, dark: true))
+        }
+    }
+
     func testFormatTokensUsesBillionsAtOneThousandMillion() {
         XCTAssertEqual(formatTokens(1_000_000_000), "1B")
         XCTAssertEqual(formatTokens(1_500_000_000), "1.5B")

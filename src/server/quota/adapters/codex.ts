@@ -83,11 +83,8 @@ export function normalizeCodexWindows(result: CodexRateLimitsResult): QuotaWindo
     }
   }
 
-  // Codex currently exposes only a weekly Coding Plan limit. Some app-server
-  // versions still return a compatibility/placeholder tier next to the real
-  // weekly tier; exposing it creates a duplicate "Wk" chip with 0% and no reset.
-  // Keep any real window (including a future 5h limit) and only drop empty
-  // placeholder tiers that carry no duration/reset metadata.
+  // Keep every reported period. Some app-server versions include an empty
+  // placeholder tier alongside the real windows.
   return candidates
     .filter((candidate) => !isPlaceholderTier(candidate.tier))
     .map((candidate) => candidate.window);
@@ -125,7 +122,7 @@ function labelForBucket(key: string, tier: 'primary' | 'secondary', bucket: Code
 }
 
 function durationLabel(mins: number): string {
-  if (mins >= 10080) return 'Weekly';
+  if (mins === 10080) return 'Weekly';
   if (mins >= 1440) return `${Math.round(mins / 1440)}-Day`;
   if (mins >= 60) return `${Math.round(mins / 60)}-Hour`;
   return `${mins}m`;

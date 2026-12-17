@@ -42,7 +42,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var badgePollTimer: Timer?
     private var daemonHealthTimer: Timer?
     private var outsideClickMonitor: Any?
-    private var mainContentHeight: CGFloat = 620
     private var languageObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -65,11 +64,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // ── Popover Window (arrowless, native shadow) ──
         state.isLaunchAtLoginEnabled = SMAppService.mainApp.status == .enabled
-        let rootView = AnyView(PopoverView().environment(state))
+        let rootView = AnyView(PopoverView { [weak self] height in
+            self?.resizeVisiblePanel(to: height)
+        }.environment(state))
         hosting = NSHostingController(rootView: rootView)
 
         panel = PopoverPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 380, height: 620),
+            contentRect: NSRect(origin: .zero, size: PopoverView.panelSize),
             styleMask: [.borderless],
             backing: .buffered,
             defer: false
@@ -132,6 +133,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
             Task { @MainActor in
                 await self.startDaemonWithRetry()
+                // Explicit local preview. Login, Finder and normal launches stay menu-only.
+                if CommandLine.arguments.contains("--show-popover"), !self.panel.isVisible {
+                    self.togglePopover()
+                }
             }
         }
     }
@@ -264,6 +269,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in badgeUpdater?.setMode(mode) }
     }
 
+    /// Keep the top attached to the status item on navigation and live quota changes.
+    private func resizeVisiblePanel(to preferredHeight: CGFloat) {
+        guard let panel, panel.isVisible else { return }
+        var frame = panel.frame
+        let height = min(preferredHeight, panel.screen?.visibleFrame.height ?? preferredHeight)
+        guard height != frame.height else { return }
+        frame.origin.y = frame.maxY - height
+        frame.size.height = height
+        panel.setFrame(frame, display: true)
+    }
+
     @objc private func togglePopover() {
         if panel.isVisible {
             hidePopover()
@@ -271,8 +287,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             guard let button = statusItem.button else { return }
             let buttonFrame = button.window?.convertToScreen(button.convert(button.bounds, to: nil)) ?? .zero
 
-            let panelWidth: CGFloat = 380
-            let panelHeight = mainContentHeight
+            let panelWidth = PopoverView.panelSize.width
+            let visibleHeight = (button.window?.screen ?? NSScreen.main)?.visibleFrame.height
+            let panelHeight = min(PanelLayout(state: state).height, visibleHeight ?? PopoverView.panelSize.height)
             var panelX = buttonFrame.midX - panelWidth / 2
             let panelY = buttonFrame.minY - panelHeight
 

@@ -13,7 +13,8 @@ let package = Package(
             dependencies: [
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
-            path: "Sources/TokenDash"
+            path: "Sources/TokenDash",
+            resources: [.copy("Artwork")]
         ),
         .testTarget(
             name: "TokenDashTests",

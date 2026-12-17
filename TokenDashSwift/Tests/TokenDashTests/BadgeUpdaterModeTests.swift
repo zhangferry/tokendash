@@ -1,8 +1,14 @@
+import AppKit
 import XCTest
 @testable import TokenDash
 
 @MainActor
 final class BadgeUpdaterModeTests: XCTestCase {
+    override func setUp() async throws {
+        try await super.setUp()
+        // Match the app lifecycle before rendering badges with AppKit fonts.
+        _ = NSApplication.shared
+    }
 
     // MARK: - dormant: badge 更新只强刷 daily，不拉 blocks/projects/quota
 

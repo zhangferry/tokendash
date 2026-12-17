@@ -13,7 +13,6 @@ afterEach(() => {
   setPriceCatalog(bundled);
   setPricingExchangeRate(6);
   vi.unstubAllEnvs();
-  vi.useRealTimers();
 });
 
 describe('price updates', () => {
@@ -77,14 +76,15 @@ describe('price updates', () => {
 
   it('keeps offline prices and invalidates caches only when rates change', async () => {
     vi.stubEnv('TOKENDASH_DISABLE_PRICE_REFRESH', '0');
-    vi.useFakeTimers();
+    // Leave the test runner's own timeout and performance clock untouched.
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     const dir = mkdtempSync(join(tmpdir(), 'tokendash-prices-'));
     const before = pricingVersion();
     const quote = { ...bundled['gpt-6.3-astra'], input: 9 };
     const download = vi.fn().mockResolvedValueOnce({ 'gpt-6.3-astra': quote }).mockRejectedValue(new Error('offline'));
     const stop = startPriceRefresh(dir, download);
     try {
-      await vi.advanceTimersByTimeAsync(0);
+      await Promise.resolve();
       expect(getPricing('gpt-6.3-astra')?.input).toBe(9);
       const after = pricingVersion();
       expect(after).not.toBe(before);
@@ -92,7 +92,8 @@ describe('price updates', () => {
       startPriceRefresh(dir, download)();
       expect(pricingVersion()).toBe(after);
       expect(download).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(6 * 3600_000);
+      vi.advanceTimersByTime(6 * 3600_000);
+      await Promise.resolve();
       expect(download).toHaveBeenCalledTimes(2);
       expect(pricingVersion()).toBe(after);
       setPricingExchangeRate(7);
@@ -103,6 +104,7 @@ describe('price updates', () => {
       expect(getPricing('gpt-6.3-astra')?.input).toBe(8);
     } finally {
       stop();
+      vi.useRealTimers();
       rmSync(dir, { recursive: true, force: true });
     }
   });

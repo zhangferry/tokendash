@@ -60,7 +60,7 @@ Playwright config uses `vite preview` (port 3457) to serve the built frontend, w
 For every release:
 
 1. Update `package.json`, `package-lock.json`, and `CHANGELOG.md`.
-2. Run `npm run deploy:check` after the exact candidate commit has a successful desktop CI build.
+2. On Apple Silicon macOS, run `npm run deploy:check` after the exact candidate commit has a successful CI build. It runs `swift test` and builds and verifies the macOS package locally; GitHub CI does not request a hosted macOS runner.
 3. Commit and push the complete release candidate to `main`.
 4. Run `npm run deploy` to stage macOS DMG/appcast, Linux deb/AppImage, Windows NSIS, and their source/checksum manifest; then push the tag and wait for gated npm OIDC publication and GitHub Release completion.
 

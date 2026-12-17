@@ -330,7 +330,11 @@ mod tests {
     fn language_defaults_to_system_and_keeps_valid_choices() {
         assert_eq!(DesktopSettings::default().language, "system");
         for choice in LANGUAGE_CHOICES {
-            let settings = DesktopSettings { language: choice.to_string(), ..DesktopSettings::default() }.normalized();
+            let settings = DesktopSettings {
+                language: choice.to_string(),
+                ..DesktopSettings::default()
+            }
+            .normalized();
             assert_eq!(settings.language, choice);
         }
         let parsed: DesktopSettings =

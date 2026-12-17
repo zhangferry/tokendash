@@ -1,6 +1,6 @@
 # Changelog
 
-### v1.13.0 (unreleased)
+### v1.13.0
 - **Quieter dashboard** — the cost-estimation and data-source footnotes are gone from the page; "some sources could not be read" and refresh-failure warnings are now dismissible notices that stay closed until the warning text changes.
 - **OpenCode schema tolerance** — a database caught before its `session_v2` migration no longer fails analytics with "no such table: session_v2".
 - **Simplified Chinese** — the macOS menu bar app, the web dashboard and the Ubuntu/Windows desktop build now offer English and 简体中文. The menu bar app picks up the macOS language by default and can be switched under Settings → Language (applies immediately, including the main menu, notifications and tooltips); the dashboard follows the browser or the desktop app's choice and remembers an explicit selection. Dates, weekday names and reset countdowns are localized; charts and agent/model names stay as they are.

@@ -45,22 +45,6 @@ jobs:
           node bin/tokendash.js --version
           node -e "require('./dist/electron-server.cjs'); require('./dist/daemon.cjs')"
 
-  macos:
-    name: macOS (Swift)
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-
-      - name: Swift tests
-        working-directory: TokenDashSwift
-        run: swift test
-
-      - name: Release build
-        working-directory: TokenDashSwift
-        run: swift build -c release
-
   e2e-tests:
     name: E2E Tests
     # Playwright 1.59 supports Ubuntu 24.04; ubuntu-latest can move ahead of it.

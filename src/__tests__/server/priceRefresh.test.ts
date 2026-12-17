@@ -63,6 +63,19 @@ describe('price updates', () => {
     expect(mergePrices(bundled, { [id]: valid })[id]).toEqual(valid);
   });
 
+  it('imports explicit free offers and dated regional IDs without changing the base model', () => {
+    const free = { input: 0, output: 0, cache_read: 0 };
+    const prices = extractCatalog({
+      opencode: { models: {
+        'deepseek-v4.1-flash-free': { cost: free }, 'glm-5.4': { cost: free },
+      } },
+      volcengine: { models: { 'glm-5-4-261123': { cost: { input: 1.2, output: 4.2 } } } },
+    });
+    expect(prices['deepseek-v4.1-flash-free']?.input).toBe(0);
+    expect(prices['glm-5-4-261123']?.input).toBe(1.2);
+    expect(prices['glm-5.4']).toBeUndefined();
+  });
+
   it('reprices cached inputs once and never treats a daily sum as a long request', () => {
     const model = new Set(['gpt-6.3-astra']);
     const usage = { inputTokens: 500_000, cachedInputTokens: 490_000, outputTokens: 1000,

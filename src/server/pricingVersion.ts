@@ -13,5 +13,5 @@ export function pricingVersion(): string {
     digest = createHash('sha256').update(JSON.stringify([table, amax.prices])).digest('hex').slice(0, 16);
     lastTable = table;
   }
-  return 'prices-v5-' + digest + '-' + getPricingExchangeRate();
+  return 'prices-v6-' + digest + '-' + getPricingExchangeRate();
 }

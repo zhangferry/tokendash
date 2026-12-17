@@ -9,7 +9,13 @@ const nativeSources = [
   ['moonshotai', /^kimi-/], ['minimax', /^minimax-/], ['xai', /^grok-\d/],
   ['openai', /^gpt-/], ['anthropic', /^claude-/], ['google', /^gemini-/], ['zai', /^glm-/],
 ] as const;
-const sources = [...nativeSources, ['opencode-go', /./]] as const;
+const sources = [
+  ...nativeSources,
+  ['volcengine', /^(?:doubao-seed-.+|(?:glm|kimi|deepseek)-.+-\d{6})$/],
+  ['opencode-go', /./],
+  // Zen lists historical free offers separately from the Go catalog.
+  ['opencode', /(?:-free$|^gemini-3-(?:pro|flash)$|^gpt-5\.3-codex-spark$)/],
+] as const;
 
 const amount = z.number().finite().min(0).max(10_000);
 const rate = z.object({
@@ -36,7 +42,7 @@ export function extractCatalog(data: unknown): Record<string, ModelPricing> {
     if (!models) continue;
     modelLoop: for (const [name, model] of Object.entries(models)) {
       const id = name.toLowerCase();
-      if (!pattern.test(id) || !/^[a-z0-9][a-z0-9._-]{1,99}$/.test(id) || !model?.cost) continue;
+      if (!pattern.test(id) || !/^[a-z0-9][a-z0-9._-]{1,99}$/.test(id) || !model?.cost || catalog[id]) continue;
       // A missing native listing must not silently switch existing models to reseller prices.
       if (provider === 'opencode-go' && nativeSources.some(([, prefix]) => prefix.test(id))
         && !/-(free|contributor)$/.test(id)) continue;

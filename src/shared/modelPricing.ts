@@ -69,6 +69,7 @@ export function normalizePricingModel(model: string): string {
 
 // 显示名 -> 价目名 的别名，跨供应商生效（价格表本身按模型名匹配，与 provider 无关）。
 const MODEL_ALIASES: Record<string, string> = {
+  'gemini-3-pro-preview': 'gemini-3-pro',
   'deepseek-flash': 'deepseek-v4.1-flash',
   'deepseek-v4-flash': 'deepseek-v4.1-flash',
   'deepseek-v4-flash-vision-exp': 'deepseek-v4.1-flash',
@@ -101,7 +102,9 @@ export function pricingKeyCandidates(model: string): string[] {
   add(tierless);
   const plain = tierless.replace(/-(codex|cli)$/, '').replace(/-\d{3,4}$/, '');
   add(plain);
-  const bare = plain.replace(/^(ark|aiden)-/, '');
+  const bare = plain.startsWith('antigravity-')
+    ? plain.slice('antigravity-'.length).replace(/-thinking$/, '')
+    : plain.replace(/^(ark|aiden)-/, '');
   add(bare);
   if (Object.hasOwn(MODEL_ALIASES, bare)) add(MODEL_ALIASES[bare]);
   return out;

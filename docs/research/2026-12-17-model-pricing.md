@@ -20,4 +20,6 @@ Run `npx tsx scripts/update-model-pricing.ts` and `node scripts/update-amax-pric
 
 The USD importer reads selected provider catalogs from [models.dev](https://models.dev/api.json). Native provider entries take precedence over Go entries. The AMAX importer reads [AMAX](https://ai.amaxsmp.com/api/pricing) and keeps the previous rates of retired token models for historical logs. Time-of-day rules and supplemental rates are versioned in the application. DeepSeek peak windows are estimated from UTC weekdays and hours, without the Chinese public holiday exceptions.
 
+OpenCode Zen supplies explicit free offers and reference rates for older Gemini 3 IDs and GPT-5.3 Codex Spark. A Zen reference is not a direct OpenAI price. Volcengine supplies dated regional model IDs. A suffix alone never makes an unknown model free.
+
 For a new pricing rule or alias, update the policy revision in `src/server/pricingVersion.ts`. Catalog and exchange-rate changes invalidate cached monetary totals automatically. Restart an older daemon after replacing the app so it loads the new code.

@@ -14,6 +14,16 @@ describe('模型计费规则', () => {
     expect(modelCost('qwen3.8-max', 1_000_000, 0, 1_000_000, 1_000_000)).toBeCloseTo(4.75);
   });
 
+  it('无日志金额的免费型号保持零费用，渠道别名沿用对应的公开价格', () => {
+    for (const id of ['deepseek-v4.1-flash-free', 'qwen3.6-plus-free', 'glm-4.7-free', 'minimax-m2.5-free']) {
+      expect(modelCostWithFallback(id, 1000, 100, 500, 20)).toBe(0);
+    }
+    expect(getPricing('antigravity-claude-opus-4-5-thinking')).toEqual(getPricing('claude-opus-4-5'));
+    expect(getPricing('antigravity-gemini-3-flash')?.input).toBe(0.5);
+    expect(getPricing('gemini-3-pro-preview')?.input).toBe(2);
+    expect(getPricing('gpt-5.3-codex-spark')?.input).toBe(1.75);
+  });
+
   it('保留未知价格，不套用其他模型', () => {
     expect(getPricing('unknown')).toBeUndefined();
     expect(modelCost('glm-5.2', 0, 0, 0, 1)).toBe(0); // Z.ai publishes free cache storage

@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { buildCodexResponsesFromSessions, deduplicateParsedSessions, isSessionsDirAccessible, parseCodexSession, scanCodexSessions, type ParsedSession } from '../../server/codexParser.js';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { buildCodexResponsesFromSessions, deduplicateParsedSessions, getCodexResponses, isSessionsDirAccessible, parseCodexSession, scanCodexSessions, type ParsedSession } from '../../server/codexParser.js';
 import { calculateCost } from '../../server/codexPricing.js';
 import { updateCodexCustomDataPaths } from '../../server/appSettings.js';
 import type { DailyEntry, Totals } from '../../shared/types.js';
@@ -392,6 +392,31 @@ describe('parseCodexSession', () => {
 });
 
 describe('buildCodexResponsesFromSessions', () => {
+  it('keeps unlabelled usage in both indexed and filtered cost totals', () => {
+    const home = mkdtempSync(join(tmpdir(), 'tokendash-codex-unlabelled-'));
+    tempDirs.push(home);
+    process.env.CODEX_HOME = home;
+    delete process.env.TOKENDASH_CODEX_HOME;
+    delete process.env.TOKENDASH_CODEX_HOMES;
+    mkdirSync(join(home, 'sessions'));
+    writeFileSync(join(home, 'sessions', 'rollout-unlabelled.jsonl'), [
+      { type: 'session_meta', payload: { id: 'unlabelled', cwd: '/repo/project-a' } },
+      tokenCount('2026-05-18T01:00:00.000Z', 2_000, 1_000),
+    ].map(line => JSON.stringify(line)).join('\n'));
+
+    vi.stubEnv('TOKENDASH_USAGE_INDEX_DIR', join(home, 'index'));
+    try {
+      for (const response of [getCodexResponses(), getCodexResponses({ timezone: 'UTC' })]) {
+        expect(response.daily.daily[0].modelsUsed).toEqual(['unknown']);
+        expect(response.daily.totals.totalCost).toBeCloseTo(0.012, 10);
+        expect(response.projects.projects['project-a'][0].totalCost).toBeCloseTo(0.012, 10);
+        expect(response.blocks.blocks[0].costUSD).toBeCloseTo(0.012, 10);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('normalizes model casing across Codex-compatible distributors', () => {
     const responses = buildCodexResponsesFromSessions([
       session('s1', '/repo/project-a', 'gpt-5.5', [event('2026-05-18T01:00:00.000Z', 1_000, 50)]),

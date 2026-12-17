@@ -1,5 +1,5 @@
 import './appSettings.js';
-import { FALLBACK_PRICING_MODEL, getPricing, normalizePricingModel, modelCostWithFallback } from '../shared/modelPricing.js';
+import { FALLBACK_PRICING_MODEL, getPricing, modelCostWithFallback } from '../shared/modelPricing.js';
 
 export const CODEX_LONG_CONTEXT_THRESHOLD = 272_000;
 
@@ -37,7 +37,7 @@ export function isLongContextCodexRequest(inputTokens: number, model?: string): 
  * they cannot be recovered from a summed input token total afterwards.
  */
 export function calculateCost(tokens: TokenCounts, models: Set<string>): number {
-  const model = normalizeCodexModelName([...models][0] ?? '');
+  const model = [...models][0] ?? '';
   if (tokens.timestamp) return modelCostWithFallback(model, Math.max(0, tokens.inputTokens - tokens.cachedInputTokens), tokens.outputTokens, tokens.cachedInputTokens, 0, tokens.timestamp);
   const pricing = getModelPricing(model);
 
@@ -68,13 +68,13 @@ export function calculateCost(tokens: TokenCounts, models: Set<string>): number 
 
 export function getModelPricing(model: string) {
   // 未知模型按兜底价目估算，避免静默按 $0 累加。
-  const pricing = getPricing(normalizePricingModel(model)) ?? getPricing(FALLBACK_PRICING_MODEL);
+  const pricing = getPricing(model) ?? getPricing(FALLBACK_PRICING_MODEL);
   return {
     inputPer1M: pricing?.input ?? 0,
-    cachedInputPer1M: pricing?.cacheRead ?? 0,
+    cachedInputPer1M: pricing?.cacheRead ?? pricing?.input ?? 0,
     outputPer1M: pricing?.output ?? 0,
     longContextInputPer1M: pricing?.long?.input,
-    longContextCachedInputPer1M: pricing?.long?.cacheRead,
+    longContextCachedInputPer1M: pricing?.long?.cacheRead ?? pricing?.long?.input,
     longContextOutputPer1M: pricing?.long?.output,
   };
 }

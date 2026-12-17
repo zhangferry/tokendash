@@ -1,4 +1,5 @@
-import { getPricingExchangeRate } from '../shared/modelPricing.js';
+import { getPriceCatalog, getPricingExchangeRate } from '../shared/modelPricing.js';
+import { pricingVersion } from './pricingVersion.js';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -64,7 +65,7 @@ function serializeOptions(options?: Partial<AggregateOptions> & { granularity?: 
 type CodexServiceOptions = Partial<AggregateOptions> & { granularity?: BlockGranularity };
 
 function requestKey(kind: CodexResponseKind, options?: CodexServiceOptions): string {
-  return `${getPricingExchangeRate()}:${kind}:${JSON.stringify(serializeOptions(options) ?? {})}`;
+  return `${pricingVersion()}:${kind}:${JSON.stringify(serializeOptions(options) ?? {})}`;
 }
 
 function workerTimeoutMs(): number {
@@ -165,7 +166,7 @@ function runInWorker<K extends CodexResponseKind>(kind: K, options?: CodexServic
       finish(() => reject(new Error(`Codex usage worker exited with code ${code}`)));
     });
 
-    worker.postMessage({ id, kind, options: serializeOptions(options) });
+    worker.postMessage({ id, kind, options: serializeOptions(options), prices: getPriceCatalog(), exchangeRate: getPricingExchangeRate() });
   });
 }
 

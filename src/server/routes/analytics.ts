@@ -1,3 +1,4 @@
+import { pricingVersion } from '../pricingVersion.js';
 import { type Request, type Response } from 'express';
 import { cache } from '../cache.js';
 import { validateAnalytics } from '../../shared/schemas.js';
@@ -22,7 +23,7 @@ export async function getAnalytics(req: Request, res: Response): Promise<void> {
   }
 
   try {
-    const cacheKey = `analytics:${agent}:${project || 'all'}`;
+    const cacheKey = `${pricingVersion()}:analytics:${agent}:${project || 'all'}`;
     if (!force) {
       const cached = cache.get(cacheKey);
       if (cached) {

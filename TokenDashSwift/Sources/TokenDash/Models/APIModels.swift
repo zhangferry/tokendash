@@ -163,13 +163,13 @@ struct ModelRow: Identifiable {
     var id: String { name }
 }
 
-/// One day in the 7-day cost/token trend.
+/// One local calendar day shared by the history charts.
 struct TrendPoint: Identifiable {
-    let date: String   // "yyyy-MM-dd"
+    let date: Date
     let tokens: Int
     let cost: Double
     var costAvailable: Bool = true
-    var id: String { date }
+    var id: Date { date }
 }
 
 // MARK: - Derived UI Models

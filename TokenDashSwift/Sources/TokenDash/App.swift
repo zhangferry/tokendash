@@ -68,6 +68,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.resizeVisiblePanel(to: height)
         }.environment(state))
         hosting = NSHostingController(rootView: rootView)
+        // AppKit owns the frame, including the screen-height cap.
+        hosting.sizingOptions = []
 
         panel = PopoverPanel(
             contentRect: NSRect(origin: .zero, size: PopoverView.panelSize),
@@ -269,42 +271,36 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in badgeUpdater?.setMode(mode) }
     }
 
-    /// Keep the top attached to the status item on navigation and live quota changes.
+    private func menuFrame(height: CGFloat) -> NSRect? {
+        guard let button = statusItem.button, let window = button.window,
+              let screen = window.screen ?? NSScreen.main else { return nil }
+        let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
+        return PanelLayout.frame(height: height, anchor: anchor, visible: screen.visibleFrame)
+    }
+
     private func resizeVisiblePanel(to preferredHeight: CGFloat) {
-        guard let panel, panel.isVisible else { return }
-        var frame = panel.frame
-        let height = min(preferredHeight, panel.screen?.visibleFrame.height ?? preferredHeight)
-        guard height != frame.height else { return }
-        frame.origin.y = frame.maxY - height
-        frame.size.height = height
-        panel.setFrame(frame, display: true)
+        guard let panel, panel.isVisible, let frame = menuFrame(height: preferredHeight),
+              panel.frame != frame else { return }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            panel.setFrame(frame, display: true)
+        } else {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.18
+                panel.animator().setFrame(frame, display: true)
+            }
+        }
+    }
+
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        resizeVisiblePanel(to: PanelLayout(state: state).height)
     }
 
     @objc private func togglePopover() {
         if panel.isVisible {
             hidePopover()
         } else {
-            guard let button = statusItem.button else { return }
-            let buttonFrame = button.window?.convertToScreen(button.convert(button.bounds, to: nil)) ?? .zero
-
-            let panelWidth = PopoverView.panelSize.width
-            let visibleHeight = (button.window?.screen ?? NSScreen.main)?.visibleFrame.height
-            let panelHeight = min(PanelLayout(state: state).height, visibleHeight ?? PopoverView.panelSize.height)
-            var panelX = buttonFrame.midX - panelWidth / 2
-            let panelY = buttonFrame.minY - panelHeight
-
-            // Keep panel on screen
-            if let screen = button.window?.screen ?? NSScreen.main {
-                let visibleFrame = screen.visibleFrame
-                if panelX + panelWidth > visibleFrame.maxX {
-                    panelX = visibleFrame.maxX - panelWidth - 4
-                }
-                if panelX < visibleFrame.minX {
-                    panelX = visibleFrame.minX + 4
-                }
-            }
-
-            panel.setFrame(NSRect(x: panelX, y: panelY, width: panelWidth, height: panelHeight), display: true)
+            guard let frame = menuFrame(height: PanelLayout(state: state).height) else { return }
+            panel.setFrame(frame, display: true)
             panel.orderFrontRegardless()
             panel.makeKey()
             startOutsideClickMonitor()

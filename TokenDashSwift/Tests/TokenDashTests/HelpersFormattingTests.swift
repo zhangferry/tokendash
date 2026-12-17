@@ -26,9 +26,13 @@ final class HelpersFormattingTests: XCTestCase {
         XCTAssertEqual(formatTokens(999_950_000), "1B")
     }
 
+    private func day(_ month: Int, _ day: Int) -> Date {
+        Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: month, day: day))!
+    }
+
     func testDateLabelsUseEnglishMonthAndWeekdayNames() {
-        XCTAssertEqual(weekdayShort("2026-11-05"), "Thu")
-        XCTAssertEqual(shortDate("2026-11-05"), "Nov 5")
+        XCTAssertEqual(weekdayShort(day(11, 5)), "Thu")
+        XCTAssertEqual(shortDate(day(11, 5)), "Nov 5")
         XCTAssertNotNil(todayLabel().range(
             of: #"^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}, \d{2}:\d{2}$"#,
             options: .regularExpression))
@@ -45,8 +49,8 @@ final class HelpersFormattingTests: XCTestCase {
 
     func testChineseDateAndDimensionLabels() {
         let zh = Locale(identifier: AppLanguage.zhHans.localeIdentifier)
-        XCTAssertEqual(weekdayShort("2026-11-05", locale: zh), "周四")
-        XCTAssertEqual(shortDate("2026-12-03", locale: zh), "12月3日")
+        XCTAssertEqual(weekdayShort(day(11, 5), locale: zh), "周四")
+        XCTAssertEqual(shortDate(day(12, 3), locale: zh), "12月3日")
         XCTAssertEqual(CodingPlanSection.dimensionTitle(60, language: .zhHans), "1小时")
         XCTAssertEqual(CodingPlanSection.dimensionTitle(43200, language: .zhHans), "30天")
         XCTAssertEqual(CodingPlanSection.dimensionTitle(10080, language: .zhHans), "周")

@@ -1,3 +1,4 @@
+import { startPriceRefresh } from './priceRefresh.js';
 import express from 'express';
 import type { Express } from 'express';
 import { existsSync, readFileSync } from 'node:fs';
@@ -306,6 +307,7 @@ async function main() {
     process.exit(1);
   });
 
+  server.once('close', startPriceRefresh());
   if (usedFallback) {
     console.warn(`tokendash detected that port ${preferredPort} is already in use, switched to http://127.0.0.1:${port}`);
   }

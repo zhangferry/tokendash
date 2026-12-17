@@ -1,3 +1,4 @@
+import { getPriceCatalog } from '../../shared/modelPricing.js';
 import { type Router, type Request, type Response } from 'express';
 import { getDaily } from './daily.js';
 import { getMonthly } from './monthly.js';
@@ -157,6 +158,7 @@ export function registerApiRoutes(router: Router, appInfo: AppInfo): void {
   });
   router.get('/app-info', getAppInfo(appInfo));
   router.get('/agents', getAgents);
+  router.get('/pricing', (_req, res) => res.json({ prices: getPriceCatalog() }));
   router.get('/settings', getSettings);
   router.put('/settings/codex-data-paths', updateCodexDataPaths);
   router.get('/daily', getDaily);

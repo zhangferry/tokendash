@@ -16,7 +16,7 @@ import { useCurrency } from '../hooks/useCurrency.js';
 import { cacheHitRate as calculateCacheHitRate } from '../utils/cacheCalculations.js';
 import { modelTokenMode, modelBreakdownTokens } from '../utils/modelAggregation.js';
 
-import { getPricing, GO_PRICING_SOURCE } from '../../shared/modelPricing.js';
+import { getPricing, PRICING_SOURCE } from '../../shared/modelPricing.js';
 import { shortModelName } from '../utils/modelNames.js';
 import { AnalyticsSection } from './AnalyticsSection.js';
 import { CodexDataSourcesSettings } from './CodexDataSourcesSettings.js';
@@ -274,7 +274,7 @@ export function Dashboard() {
     : null;
   const [selectedMetric, setMetric] = useLocalStorageState<MetricMode>('dashboard_metric', 'tokens');
   const metric = agent === 'antigravity' && selectedMetric === 'sessions' ? 'tokens' : selectedMetric;
-  const { formatCost, currency, setCurrency, exchangeRate } = useCurrency();
+  const { formatCost, currency, setCurrency, exchangeRate, pricingRevision } = useCurrency();
 
   const handleAgentChange = (a: AgentId) => {
     setAgent(a);
@@ -426,7 +426,7 @@ export function Dashboard() {
       }, 0), 0),
       hitRate: cacheHitRate
     };
-  }, [filteredDaily, totals.cacheReadTokens, cacheHitRate, exchangeRate]);
+  }, [filteredDaily, totals.cacheReadTokens, cacheHitRate, exchangeRate, pricingRevision]);
 
   // Model aggregation
   const modelAgg = useMemo(() => {
@@ -776,7 +776,7 @@ export function Dashboard() {
                       <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 z-50 w-[320px] bg-white rounded-xl shadow-[0_8px_30px_rgba(120,113,108,0.15)] border border-stone-200/60 p-4">
                         <div className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-white border-l border-t border-stone-200/60 rotate-45" />
                         <div className="flex items-center gap-2 mb-2">
-                          <a href={GO_PRICING_SOURCE} target="_blank" rel="noreferrer" className="text-[11px] font-bold text-indigo-600">{t('dashboard.pricingReference')}</a>
+                          <a href={PRICING_SOURCE} target="_blank" rel="noreferrer" className="text-[11px] font-bold text-indigo-600">{t('dashboard.pricingReference')}</a>
                         </div>
                         <div className="text-[10px] font-mono text-stone-400 bg-stone-50 rounded-lg px-2.5 py-1.5 mb-2.5 leading-relaxed">
                           {t('dashboard.pricingFormula')}

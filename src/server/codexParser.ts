@@ -1,4 +1,4 @@
-import { getPricingExchangeRate } from '../shared/modelPricing.js';
+import { pricingVersion } from './pricingVersion.js';
 import { readFileSync, readdirSync, statSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -429,13 +429,13 @@ export function deduplicateParsedSessions(sessions: ParsedSession[]): ParsedSess
 function loadIndexedSessions(): { sessions: ParsedSession[]; signature: string } {
   const result = buildUsageFileIndex<ParsedSession | null, { path: string }>({
     cacheName: 'codex-sessions',
-    parserVersion: `${CODEX_INDEX_VERSION}:pricing-v3:${getPricingExchangeRate()}`,
+    parserVersion: CODEX_INDEX_VERSION,
     files: scanCodexSessions().map(path => ({ path })),
     parseFile: file => parseCodexSession(file.path),
   });
   return {
     sessions: deduplicateParsedSessions(result.values.filter((session): session is ParsedSession => session !== null)),
-    signature: result.signature,
+    signature: pricingVersion() + ":" + result.signature,
   };
 }
 
@@ -589,10 +589,9 @@ function mergeAcc(a: TokenAccumulator, b: TokenAccumulator): void {
 
 function addAccToBucket(bucket: AggregateBucket, ev: ParsedTokenEvent, model: string): void {
   addAcc(bucket.acc, ev, model);
-  if (!model) return;
-  const normalizedModel = normalizeCodexModelName(model);
+  const normalizedModel = normalizeCodexModelName(model) || 'unknown';
   if (!bucket.models.has(normalizedModel)) bucket.models.set(normalizedModel, emptyAcc());
-  addAcc(bucket.models.get(normalizedModel)!, ev, normalizedModel);
+  addAcc(bucket.models.get(normalizedModel)!, ev, model);
 }
 
 function emptySerializedBucket(): SerializedAggregateBucket {
@@ -606,10 +605,9 @@ function bucketFor(map: Record<string, SerializedAggregateBucket>, key: string):
 
 function addAccToSerializedBucket(bucket: SerializedAggregateBucket, ev: ParsedTokenEvent, model: string): void {
   addAcc(bucket.acc, ev, model);
-  if (!model) return;
-  const normalizedModel = normalizeCodexModelName(model);
+  const normalizedModel = normalizeCodexModelName(model) || 'unknown';
   if (!bucket.models[normalizedModel]) bucket.models[normalizedModel] = emptyAcc();
-  addAcc(bucket.models[normalizedModel], ev, normalizedModel);
+  addAcc(bucket.models[normalizedModel], ev, model);
 }
 
 function mergeSerializedBucket(target: SerializedAggregateBucket, source: SerializedAggregateBucket): void {

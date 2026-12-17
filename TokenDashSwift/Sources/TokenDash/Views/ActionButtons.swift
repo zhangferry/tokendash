@@ -6,27 +6,11 @@ func dashboardURL(port: Int) -> URL? {
 }
 
 struct ActionButtons: View {
-    let showCost: Bool
-    let weekHeight: CGFloat
+    static let height: CGFloat = 40
     @Environment(AppState.self) private var state
     @State private var isDashboardHovered = false
-    @State private var hoveredDate: String?
 
     var body: some View {
-        let trend = TrendSection(trend: state.trend, showCost: showCost, expandedHeight: weekHeight, hoveredDate: $hoveredDate)
-        return VStack(spacing: 0) {
-            HStack(spacing: 14) {
-                trend
-                Color.planRule.frame(width: 0.5, height: 22)
-                dashboardButton
-            }
-            .frame(height: 50)
-            if weekHeight > 0 { trend.expandedBars }
-        }
-        .overlay(alignment: .top) { Color.planRule.frame(height: 0.5) }
-    }
-
-    private var dashboardButton: some View {
         Button {
             guard state.isDaemonReady, let url = dashboardURL(port: state.daemonPort) else { return }
             NSWorkspace.shared.open(url)
@@ -39,13 +23,14 @@ struct ActionButtons: View {
             }
             .foregroundStyle(Color.planTint)
             .opacity(isDashboardHovered ? 0.7 : 1)
-            .fixedSize()
-            .frame(height: 32)
+            .frame(height: Self.height)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!state.isDaemonReady)
         .help(state.isDaemonReady ? L10n.t(.openWebDashboard) : L10n.t(.startingService))
         .onHover { isDashboardHovered = $0 }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .overlay(alignment: .top) { Color.planRule.frame(height: 0.5) }
     }
 }

@@ -60,7 +60,7 @@ export const zhCN: Record<TranslationKey, string> = {
 
   'dashboard.tagline': '监控 AI 编程助手的 Token 用量、费用与缓存效率。',
   'dashboard.updatedAt': '更新于 {time}',
-  'dashboard.pricingReference': '定价参考 · OpenCode Go',
+  'dashboard.pricingReference': '定价参考 · models.dev',
   'dashboard.pricingFormula': '费用 = 未缓存输入 × 输入单价 + 缓存读取 × 读取单价 + 缓存写入 × 写入单价 + 输出 × 输出单价',
   'dashboard.pricingNote': '按所选货币显示每百万 Tokens 的价格。分层定价模型显示基础费率。',
   'dashboard.pricingLine': '输入 {input} / 缓存读取 {cacheRead} / 输出 {output}',

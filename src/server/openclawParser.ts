@@ -1,5 +1,6 @@
+import { pricingVersion } from './pricingVersion.js';
 import './appSettings.js';
-import { modelCost, getPricingExchangeRate } from '../shared/modelPricing.js';
+import { modelCostWithFallback } from '../shared/modelPricing.js';
 import { readFileSync, readdirSync, statSync, accessSync, constants } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -166,7 +167,7 @@ export function parseOpenClawSession(ref: SessionRef): OpenClawSession | null {
   } catch { /* ok */ }
 
   // Return cached result if file hasn't changed
-  const cacheKey = `${ref.sessionFile}:${getPricingExchangeRate()}`;
+  const cacheKey = `${ref.sessionFile}:${pricingVersion()}`;
   const cached = sessionCache.get(cacheKey);
   if (cached && cached.mtime === fileMtimeMs) {
     return cached.result;
@@ -225,21 +226,22 @@ export function parseOpenClawSession(ref: SessionRef): OpenClawSession | null {
       if (model) currentModel = model;
       if (provider) currentProvider = provider;
 
-      const input = Number(usage.input ?? 0);
-      const output = Number(usage.output ?? 0);
-      const cacheRead = Number(usage.cacheRead ?? 0);
-      const cacheWrite = Number(usage.cacheWrite ?? 0);
+      const input = Math.max(0, Number(usage.input) || 0);
+      const output = Math.max(0, Number(usage.output) || 0);
+      const cacheRead = Math.max(0, Number(usage.cacheRead) || 0);
+      const cacheWrite = Math.max(0, Number(usage.cacheWrite) || 0);
       const costObj = (usage.cost as Record<string, unknown>) || {};
       const timestampMs = Number(msg.timestamp ?? fileMtimeMs);
-      const cost = modelCost(model, input, output, cacheRead, cacheWrite, timestampMs) ?? Number(costObj.total ?? 0);
+      const reportedCost = costObj.total == null ? undefined : Number(costObj.total);
+      const cost = modelCostWithFallback(model, input, output, cacheRead, cacheWrite, timestampMs, reportedCost);
 
       tokenEvents.push({
         timestampMs,
-        inputTokens: Math.max(0, input),
-        outputTokens: Math.max(0, output),
-        cacheReadTokens: Math.max(0, cacheRead),
-        cacheWriteTokens: Math.max(0, cacheWrite),
-        totalTokens: Math.max(0, input + output + cacheRead),
+        inputTokens: input,
+        outputTokens: output,
+        cacheReadTokens: cacheRead,
+        cacheWriteTokens: cacheWrite,
+        totalTokens: input + output + cacheRead + cacheWrite,
         cost: Math.max(0, cost),
         model: `${provider}/${model}`,
       });
@@ -316,7 +318,7 @@ function emptyAcc(): TokenAccumulator {
   return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, cost: 0 };
 }
 
-function addEvent(acc: TokenAccumulator, ev: OpenClawTokenEvent): void {
+function addUsage(acc: TokenAccumulator, ev: TokenAccumulator): void {
   acc.inputTokens += ev.inputTokens;
   acc.outputTokens += ev.outputTokens;
   acc.cacheReadTokens += ev.cacheReadTokens;
@@ -325,18 +327,17 @@ function addEvent(acc: TokenAccumulator, ev: OpenClawTokenEvent): void {
   acc.cost += ev.cost;
 }
 
-function mergeAcc(a: TokenAccumulator, b: TokenAccumulator): void {
-  a.inputTokens += b.inputTokens;
-  a.outputTokens += b.outputTokens;
-  a.cacheReadTokens += b.cacheReadTokens;
-  a.cacheWriteTokens += b.cacheWriteTokens;
-  a.totalTokens += b.totalTokens;
-  a.cost += b.cost;
+type DailyBuckets = Map<string, { acc: TokenAccumulator; models: Map<string, TokenAccumulator> }>;
+
+function addToDay(days: DailyBuckets, date: string, ev: OpenClawTokenEvent): void {
+  if (!days.has(date)) days.set(date, { acc: emptyAcc(), models: new Map() });
+  const { acc, models } = days.get(date)!;
+  addUsage(acc, ev);
+  if (!models.has(ev.model)) models.set(ev.model, emptyAcc());
+  addUsage(models.get(ev.model)!, ev);
 }
 
-function accToEntry(date: string, acc: TokenAccumulator, models: Set<string>): DailyEntry {
-  const modelList = [...models];
-  const costPerModel = modelList.length > 0 ? acc.cost / modelList.length : 0;
+function accToEntry(date: string, acc: TokenAccumulator, models: Map<string, TokenAccumulator>): DailyEntry {
   return {
     date,
     inputTokens: acc.inputTokens,
@@ -345,14 +346,15 @@ function accToEntry(date: string, acc: TokenAccumulator, models: Set<string>): D
     cacheReadTokens: acc.cacheReadTokens,
     totalTokens: acc.totalTokens,
     totalCost: acc.cost,
-    modelsUsed: modelList,
-    modelBreakdowns: modelList.map(name => ({
-      modelName: name,
-      inputTokens: acc.inputTokens,
-      outputTokens: acc.outputTokens,
-      cacheCreationTokens: acc.cacheWriteTokens,
-      cacheReadTokens: acc.cacheReadTokens,
-      cost: costPerModel,
+    modelsUsed: [...models.keys()],
+    modelBreakdowns: [...models].map(([modelName, usage]) => ({
+      modelName,
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      cacheCreationTokens: usage.cacheWriteTokens,
+      cacheReadTokens: usage.cacheReadTokens,
+      totalTokens: usage.totalTokens,
+      cost: usage.cost,
       estimatedTokens: 0,
     })),
     estimatedTokens: 0,
@@ -375,7 +377,7 @@ export function getDailyResponse(options?: OpenClawAggregateOptions): DailyRespo
   const sessions = parseAllOpenClawSessions();
   const tz = options?.timezone || 'Asia/Shanghai';
 
-  const grouped = new Map<string, { acc: TokenAccumulator; models: Set<string> }>();
+  const grouped: DailyBuckets = new Map();
   const totalsAcc = emptyAcc();
 
   for (const session of sessions) {
@@ -385,18 +387,14 @@ export function getDailyResponse(options?: OpenClawAggregateOptions): DailyRespo
       if (options?.since && ev.timestampMs < options.since.getTime()) continue;
       if (options?.until && ev.timestampMs > options.until.getTime()) continue;
 
-      const key = getDateKey(ev.timestampMs, tz);
-      if (!grouped.has(key)) grouped.set(key, { acc: emptyAcc(), models: new Set() });
-      const entry = grouped.get(key)!;
-      addEvent(entry.acc, ev);
-      entry.models.add(ev.model);
+      addToDay(grouped, getDateKey(ev.timestampMs, tz), ev);
     }
   }
 
   const daily: DailyEntry[] = [];
   for (const [date, { acc, models }] of grouped) {
     daily.push(accToEntry(date, acc, models));
-    mergeAcc(totalsAcc, acc);
+    addUsage(totalsAcc, acc);
   }
   daily.sort((a, b) => a.date.localeCompare(b.date));
 
@@ -417,32 +415,27 @@ export function getDailyResponse(options?: OpenClawAggregateOptions): DailyRespo
 export function getProjectsResponse(options?: OpenClawAggregateOptions): ProjectsResponse {
   const sessions = parseAllOpenClawSessions();
   const tz = options?.timezone || 'Asia/Shanghai';
-  const projects: Record<string, DailyEntry[]> = {};
+  const grouped = new Map<string, DailyBuckets>();
 
   for (const session of sessions) {
     const projectName = session.agentId;
-    const dailyMap = new Map<string, { acc: TokenAccumulator; models: Set<string> }>();
+    if (options?.project && projectName !== options.project) continue;
+    if (!grouped.has(projectName)) grouped.set(projectName, new Map());
+    const days = grouped.get(projectName)!;
 
     for (const ev of session.tokenEvents) {
       if (options?.since && ev.timestampMs < options.since.getTime()) continue;
       if (options?.until && ev.timestampMs > options.until.getTime()) continue;
 
-      const dayKey = getDateKey(ev.timestampMs, tz);
-      if (!dailyMap.has(dayKey)) dailyMap.set(dayKey, { acc: emptyAcc(), models: new Set() });
-      addEvent(dailyMap.get(dayKey)!.acc, ev);
-      dailyMap.get(dayKey)!.models.add(ev.model);
-    }
-
-    if (!projects[projectName]) projects[projectName] = [];
-    for (const [date, { acc, models }] of dailyMap) {
-      projects[projectName].push(accToEntry(date, acc, models));
+      addToDay(days, getDateKey(ev.timestampMs, tz), ev);
     }
   }
 
-  for (const key of Object.keys(projects)) {
-    projects[key].sort((a, b) => a.date.localeCompare(b.date));
-  }
-
+  const projects = Object.fromEntries([...grouped].map(([projectName, days]) => [
+    projectName,
+    [...days].map(([date, { acc, models }]) => accToEntry(date, acc, models))
+      .sort((a, b) => a.date.localeCompare(b.date)),
+  ]));
   return { projects };
 }
 
@@ -467,7 +460,7 @@ export function getBlocksResponse(options?: OpenClawAggregateOptions & { granula
         ? getHourKey(ev.timestampMs, tz)
         : getGranularityKey(ev.timestampMs, tz, granMinutes);
       if (!grouped.has(key)) grouped.set(key, { acc: emptyAcc(), models: new Set() });
-      addEvent(grouped.get(key)!.acc, ev);
+      addUsage(grouped.get(key)!.acc, ev);
       grouped.get(key)!.models.add(ev.model);
     }
   }

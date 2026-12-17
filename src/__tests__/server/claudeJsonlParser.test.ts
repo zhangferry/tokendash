@@ -15,9 +15,9 @@ describe('calculateCost', () => {
     expect(cost).toBeCloseTo(30, 2);
   });
 
-  it('不为未知模型套用 Sonnet 价格', () => {
+  it('未知模型使用约定的 Sol 长上下文估价，避免静默计为零', () => {
     const cost = calculateCost(1_000_000, 0, 1_000_000, 'some-future-model');
-    expect(cost).toBe(0);
+    expect(cost).toBe(19);
   });
 
   it('charges cache read at reduced rate', () => {
@@ -32,6 +32,12 @@ describe('calculateCost', () => {
     const cost = calculateCost(1_000_000, 500_000, 0, 'claude-sonnet-4-6');
     // input: 1M * $3 = $3, cache read: 500K * $0.30 = $0.15 -> $3.15
     expect(cost).toBeCloseTo(3.15, 2);
+  });
+
+  it('charges the 1h subset once at the extended rate and keeps other writes at 5m', () => {
+    const detail = { ephemeral_1h_input_tokens: 400_000, ephemeral_5m_input_tokens: 600_000 };
+    expect(calculateCost(0, 0, 0, 'claude-sonnet-5-5', 1_000_000, undefined, detail)).toBeCloseTo(3.1, 8);
+    expect(calculateCost(0, 0, 0, 'glm-5.4', 1_000_000, undefined, detail)).toBe(0);
   });
 
   it('charges cache creation separately', () => {

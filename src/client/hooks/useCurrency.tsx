@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useEffect, useState, type ReactNode } from 'react';
 import { fetchSettings } from '../api/client.js';
-import { setPricingExchangeRate } from '../../shared/modelPricing.js';
+import { setPriceCatalog, setPricingExchangeRate, type PriceTable } from '../../shared/modelPricing.js';
 import { useI18n } from '../i18n/I18nProvider.js';
 import { useLocalStorageState } from './useLocalStorageState.js';
 
@@ -13,6 +13,7 @@ interface CurrencyContextValue {
   explicit: boolean;
   /** 每美元对应的人民币金额。 */
   exchangeRate: number;
+  pricingRevision: number;
   setExchangeRate: (r: number) => void;
   /** 把以 USD 计的金额按当前设置格式化 */
   formatCost: (usd: number) => string;
@@ -41,6 +42,24 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
   const { language, locale } = useI18n();
   const [explicitCurrency, setExplicitCurrency] = useState<Currency | null>(() => readStoredCurrency());
   const [exchangeRate, setExchangeRate] = useLocalStorageState<number>('dashboard_exchange_rate', 6);
+  const [pricingRevision, setPricingRevision] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const sync = async () => {
+      try {
+        const response = await fetch('/api/pricing');
+        if (!response.ok) return;
+        const { prices } = await response.json() as { prices?: PriceTable };
+        if (active && prices?.['gpt-6.1-sol']) {
+          setPriceCatalog(prices);
+          setPricingRevision(value => value + 1);
+        }
+      } catch { /* An older or offline daemon can still use the bundled catalog. */ }
+    };
+    void sync();
+    const timer = window.setInterval(sync, 5 * 60 * 1000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
   const currency: Currency = explicitCurrency ?? defaultCurrencyFor(language);
 
   const setCurrency = (next: Currency) => {
@@ -66,11 +85,12 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
     setCurrency,
     explicit: explicitCurrency !== null,
     exchangeRate,
+    pricingRevision,
     setExchangeRate,
     symbol: currency === 'USD' ? '$' : '¥',
     formatCost: (usd: number) =>
       currency === 'USD' ? formatUSDValue(usd) : formatCNY(usd * exchangeRate),
-  }), [currency, explicitCurrency, exchangeRate, locale, setExchangeRate]);
+  }), [currency, explicitCurrency, exchangeRate, pricingRevision, locale, setExchangeRate]);
 
   return <CurrencyContext.Provider value={value}>{children}</CurrencyContext.Provider>;
 }

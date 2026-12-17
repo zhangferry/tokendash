@@ -1,5 +1,6 @@
+import { pricingVersion } from './pricingVersion.js';
 import './appSettings.js';
-import { modelCost, getPricingExchangeRate } from '../shared/modelPricing.js';
+import { modelCostWithFallback } from '../shared/modelPricing.js';
 import { existsSync, statSync } from 'node:fs';
 import { openSqliteReader } from './sqliteReader.js';
 import { join } from 'node:path';
@@ -133,7 +134,7 @@ export function clearOpenCodeEventCache(): void {
 
 export function parseAllOpenCodeEvents(project?: string | null): OpenCodeTokenEvent[] {
   const source = sourceFingerprint();
-  const fingerprint = source === null ? null : `${source}:${getPricingExchangeRate()}`;
+  const fingerprint = source === null ? null : `${source}:${pricingVersion()}`;
   if (fingerprint === null) return [];
 
   if (openCodeEventCache?.fingerprint === fingerprint) {
@@ -182,7 +183,8 @@ export function parseAllOpenCodeEvents(project?: string | null): OpenCodeTokenEv
       cacheReadTokens: Math.max(0, cacheRead),
       cacheWriteTokens: Math.max(0, cacheWrite),
       totalTokens: Math.max(0, input + output + cacheRead + cacheWrite),
-      cost: modelCost(String(model.id ?? data.modelID ?? 'unknown'), input, output, cacheRead, cacheWrite, Number(time.created ?? 0)) ?? Math.max(0, Number(data.cost ?? 0)),
+      cost: modelCostWithFallback(String(model.id ?? data.modelID ?? 'unknown'), input, output, cacheRead, cacheWrite,
+        Number(time.created ?? 0), data.cost == null ? undefined : Number(data.cost)),
       model: String(model.id ?? data.modelID ?? 'unknown'),
       project: String(projectDir ?? ''),
       sessionId: String(row.session_id ?? ''),

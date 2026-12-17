@@ -1,13 +1,10 @@
 import SwiftUI
 
-/// At normal density the plans and models split 332 pt. On quieter days
-/// give the spare room to a labelled week chart, then shrink the panel.
+/// Activity, model mix and history stay in place while quotas load or change.
 struct PanelLayout {
     let plans: CodingPlanSection
     let warning: String?
     let showCost: Bool
-    let modelsHeight: CGFloat
-    let weekHeight: CGFloat
     let height: CGFloat
 
     init(state: AppState) {
@@ -15,23 +12,28 @@ struct PanelLayout {
         showCost = state.quotaLoadState == .loaded && plans.rows.isEmpty && state.todaySummary?.costAvailable == true
         warning = state.errorMessage ?? (state.quotaLoadState == .failed && plans.rows.isEmpty
             ? L10n.t(.quotaUnavailable) : nil)
-        let available = 332 - plans.preferredHeight - (warning == nil ? 0 : 26)
-        let count = state.models.count
-        let natural = count <= 1 ? 136 : count == 2 ? 166 : 100 + 42 * CGFloat(count)
-        let loading = state.isLoading || state.quotaLoadState == .loading
-        let spare = loading ? 0 : max(0, available - natural)
-        let hasHistory = state.trend.contains { $0.tokens > 0 || $0.cost > 0 }
-        weekHeight = hasHistory && spare >= 72 ? min(124, spare) : 0
-        modelsHeight = available - spare
-        height = state.showSettings ? PopoverView.panelSize.height : PopoverView.panelSize.height - spare + weekHeight
+        let extraHeight = plans.preferredHeight + (warning == nil ? 0 : 26)
+        height = state.showSettings ? 650 : PopoverView.panelSize.height + extraHeight
+    }
+
+    /// Opening and live resizing share the same anchor, even on a secondary
+    /// display or when the Dock reduces the available space below the icon.
+    static func frame(height: CGFloat, anchor: NSRect, visible: NSRect) -> NSRect {
+        let width = PopoverView.panelSize.width
+        let top = min(anchor.minY, visible.maxY)
+        let actualHeight = min(height, max(0, top - visible.minY - 4))
+        let originX = min(max(anchor.midX - width / 2, visible.minX + 4), visible.maxX - width - 4)
+        return NSRect(x: originX, y: top - actualHeight, width: width, height: actualHeight)
     }
 }
 
 struct PopoverView: View {
-    static let panelSize = NSSize(width: 380, height: 650)
+    static let panelSize = NSSize(width: 380, height: 600 + ActionButtons.height)
     @Environment(AppState.self) private var state
     @Environment(\.colorScheme) private var systemScheme
     @Bindable private var settings = SettingsStore.shared
+    @State private var preferCost = false
+    @AppStorage("settings.historyStyle") private var historyStyle: UsageHistory.Style = .bars
     var onHeightChange: (CGFloat) -> Void = { _ in }
 
     var body: some View {
@@ -40,13 +42,13 @@ struct PopoverView: View {
             if state.showSettings {
                 SettingsView()
             } else {
-                GeometryReader { proxy in
-                    if proxy.size.height < layout.height {
-                        ScrollView { mainContent(layout) }
-                    } else {
-                        mainContent(layout)
-                    }
+                ScrollView(.vertical) {
+                    mainContent(layout)
                 }
+                // A persistent macOS scrollbar otherwise takes width from the
+                // fixed 380 pt artwork when a short screen clips the panel.
+                .scrollIndicators(.never)
+                .scrollBounceBehavior(.basedOnSize)
                 .background(Color.planSurface)
                 .foregroundStyle(Color.planInk)
             }
@@ -67,7 +69,9 @@ struct PopoverView: View {
     }
 
     private func mainContent(_ layout: PanelLayout) -> some View {
-        VStack(spacing: 0) {
+        let table = ModelUsageTable(models: state.models, summary: state.todaySummary, preferCost: preferCost)
+        let history = UsageHistory(trend: state.trend, style: historyStyle, preferCost: preferCost)
+        return VStack(spacing: 0) {
             HeaderView(showCost: layout.showCost)
             VStack(spacing: 0) {
                 if let warning = layout.warning {
@@ -85,10 +89,12 @@ struct PopoverView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     HourlyChartView(data: state.hourlyData, pulseSamples: state.pulseSamples)
+                    UsageSection(table: table, preferCost: $preferCost)
+                    TrendSection(history: history, style: $historyStyle, preferCost: $preferCost,
+                                 showMetricPicker: !table.supportsCost && history.supportsCost)
                     layout.plans
-                    UsageSection(summary: state.todaySummary, models: state.models, height: layout.modelsHeight)
                 }
-                ActionButtons(showCost: layout.showCost, weekHeight: layout.weekHeight)
+                ActionButtons()
             }
             .padding(.horizontal, 17)
         }

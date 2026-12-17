@@ -200,6 +200,25 @@ final class BadgeUpdaterModeTests: XCTestCase {
         XCTAssertGreaterThan(finalCounts.daily, firstCounts.daily)
     }
 
+    func testFirstOpenAfterMidnightRefreshesAndDropsYesterdayOnlyData() async throws {
+        let midnight = Calendar.current.startOfDay(for: Date())
+        var now = midnight.addingTimeInterval(-60)
+        let state = AppState()
+        let updater = BadgeUpdater(state: state, client: MockAPIClient(), now: { now })
+        await updater.performBackgroundRefresh()
+        state.hourlyData = [TimeBucket(start: now, minutes: 5, tokens: 123, isPeak: true)]
+        state.projects = [ProjectRow(name: "old", fullPath: "/old", input: 123, output: 0, cached: 0, total: 123)]
+        XCTAssertEqual(state.trend.last?.date, Calendar.current.startOfDay(for: now))
+
+        now = midnight.addingTimeInterval(60)
+        let refreshed = await updater.refreshOnPopoverOpenIfNeeded()
+        XCTAssertTrue(refreshed)
+        XCTAssertEqual(state.trend.last?.date, midnight)
+        XCTAssertEqual(state.usageUpdatedAt, now)
+        XCTAssertTrue(state.hourlyData.allSatisfy { $0.tokens == 0 })
+        XCTAssertTrue(state.projects.isEmpty)
+    }
+
     func testBackgroundRefreshUsesCachedDetailsAndQuota() async throws {
         let state = AppState()
         let mock = MockAPIClient()

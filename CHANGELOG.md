@@ -1,11 +1,14 @@
 # Changelog
 
 ### v1.13.0
-- **Quieter dashboard** — the cost-estimation and data-source footnotes are gone from the page; "some sources could not be read" and refresh-failure warnings are now dismissible notices that stay closed until the warning text changes.
-- **OpenCode schema tolerance** — a database caught before its `session_v2` migration no longer fails analytics with "no such table: session_v2".
-- **Simplified Chinese** — the macOS menu bar app, the web dashboard and the Ubuntu/Windows desktop build now offer English and 简体中文. The menu bar app picks up the macOS language by default and can be switched under Settings → Language (applies immediately, including the main menu, notifications and tooltips); the dashboard follows the browser or the desktop app's choice and remembers an explicit selection. Dates, weekday names and reset countdowns are localized; charts and agent/model names stay as they are.
-- **Costs follow the language** — with Chinese selected, costs are shown in CNY (¥) using the exchange rate under Settings, with USD still one click away; English keeps USD.
-- **Compact Coding Plan quotas (macOS)** — the menu bar popover now shows every provider as one row with shared 5h / Weekly columns instead of a card per provider: percentages, thin usage bars and per-provider reset countdowns line up so the tightest window is visible at a glance; providers with several model families get an indented row each, and a provider that is not reporting shows its reason inline.
+- **Redesigned macOS menu bar** — day and night landscapes frame today's usage and the last refresh time. Activity starts at local midnight in the daily view. The 3-hour and 15-minute views show clock times.
+- **Model mix and history** — hover over the ring chart for model details, switch between tokens and cost, and compare 30 days of bars with a 20-week heatmap.
+- **Adaptive coding plans** — API-only accounts see today's cost first. When plans are available, the menu grows to fit them below History. Five-hour and weekly limits share a row, and single limits use the full width. Hover for reset details.
+- **Updated model prices** — TokenDash checks public USD rates every six hours and keeps a local copy for offline use. GPT-6.3 Astra and GLM-5.4 have separate rates. Cost estimates account for cache reads, writes and long-context tiers. Updating prices can change historical estimates.
+- **More accurate usage totals** — fixed duplicated usage across OpenClaw models, Pi cache-only requests counted as output, and missing costs in Codex logs without a model name.
+- **Simplified Chinese** — switch between English and 简体中文 in the desktop apps and dashboard. Chinese defaults to CNY using the exchange rate in Settings. You can still choose USD.
+- **Dashboard reliability** — dismiss read and refresh warnings until the message changes. OpenCode analytics also works with databases awaiting the `session_v2` migration.
+
 ### v1.12.1
 - **No blank Settings window on launch (macOS)** — the desktop app no longer opens an empty 900×450 "Settings" window every time it starts or is re-opened. The menu bar app now uses a pure AppKit lifecycle instead of a placeholder SwiftUI Settings scene; text field shortcuts (cut/copy/paste/select all) and ⌘Q keep working through a minimal main menu.
 ### v1.12.0

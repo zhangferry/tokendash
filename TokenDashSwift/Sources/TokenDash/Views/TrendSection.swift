@@ -1,118 +1,235 @@
 import SwiftUI
 
-/// Hovering a miniature bar replaces the weekly summary with that day.
 struct TrendSection: View {
-    let trend: [TrendPoint]
-    let showCost: Bool
-    let expandedHeight: CGFloat
-    @Binding var hoveredDate: String?
+    let history: UsageHistory
+    @Binding var style: UsageHistory.Style
+    @Binding var preferCost: Bool
+    let showMetricPicker: Bool
+    @State private var hovered: Date?
+    @State private var pinned: Date?
+    @Environment(\.colorScheme) private var scheme
 
-    private var useCost: Bool {
-        showCost && trend.allSatisfy(\.costAvailable)
-    }
-
-    private func value(_ point: TrendPoint) -> Double {
-        useCost ? point.cost : Double(point.tokens)
-    }
-
-    private func formatted(_ amount: Double) -> String {
-        useCost ? formatPanelCost(amount) : formatTokens(Int(amount))
-    }
-
-    private var weekLabel: String { L10n.language == .zhHans ? "7 天" : "7 days" }
+    private var selected: Date? { hovered ?? pinned }
 
     var body: some View {
-        let selected = trend.first { $0.date == hoveredDate }
-        let amounts = trend.map(value)
-        let total = amounts.reduce(0, +)
-        let peak = amounts.max() ?? 0
-        let activeDays = max(1, trend.filter { $0.tokens > 0 }.count)
-
-        HStack(spacing: 6) {
-            Image(systemName: "chart.bar")
-                .font(.system(size: 12))
-                .foregroundStyle(Color.planSecondary)
-            if trend.isEmpty || trend.allSatisfy({ $0.tokens == 0 && $0.cost == 0 }) {
+        VStack(spacing: 0) {
+            header
+            if !history.hasUsage {
                 Text(L10n.t(.noHistoryYet))
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 12))
                     .foregroundStyle(Color.planSecondary)
-                Spacer()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if history.style == .bars {
+                bars
             } else {
-                Text(selected.map { shortDate($0.date) } ?? weekLabel)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Color.planSecondary)
-                Text(formatted(selected.map(value) ?? total))
-                    .font(.system(size: 14, weight: .bold))
-                    .monospacedDigit()
-                    .minimumScaleFactor(0.78)
-                    .help(L10n.t(.weekAndDailyAvg, formatted(total), formatted(total / Double(activeDays))))
-                Spacer(minLength: 0)
-                if expandedHeight == 0 {
-                    HStack(spacing: 0) {
-                        ForEach(trend) { point in
-                            dayBar(point, peak: peak)
+                heatmap
+            }
+        }
+        .frame(height: 169, alignment: .top)
+        .lineLimit(1)
+        .onChange(of: style) {
+            hovered = nil
+            pinned = nil
+        }
+        .onChange(of: history.days.last?.date) {
+            hovered = nil
+            pinned = nil
+        }
+    }
+
+    private var header: some View {
+        let day = history.days.first { $0.date == selected }
+        let period = L10n.t(history.style == .bars ? .historyDays : .historyWeeks)
+        let metric = history.byCost ? L10n.t(.historyCost) : "Tokens"
+        let caption = showMetricPicker ? period : "\(period) · \(metric)"
+        return HStack(spacing: 8) {
+            Text(L10n.t(.usageHistory))
+                .font(.system(size: 15, weight: .bold))
+                .fixedSize()
+            Text(day.map(detail) ?? caption)
+                .font(.system(size: 11, weight: day == nil ? .medium : .semibold))
+                .monospacedDigit()
+                .minimumScaleFactor(0.8)
+                .foregroundStyle(day == nil ? Color.planSecondary : .planTint)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help(summary)
+            if showMetricPicker && day == nil {
+                PlanPicker(titles: ["Tokens", L10n.t(.historyCost)], selected: history.byCost ? 1 : 0) {
+                    preferCost = $0 == 1
+                }
+            }
+            HStack(spacing: 1) {
+                ForEach(UsageHistory.Style.allCases, id: \.self) { choice in
+                    let active = choice == style
+                    let title = L10n.t(choice == .bars ? .dailyBars : .calendarHeatmap)
+                    Button { style = choice } label: {
+                        Image(systemName: choice == .bars ? "chart.bar.fill" : "square.grid.3x3.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(active ? (scheme == .dark ? Color.black : .white) : .planInk)
+                            .frame(width: 31, height: 22)
+                            .background(active ? Color.planTint : .clear, in: RoundedRectangle(cornerRadius: 6))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(title)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                    .help(title)
+                }
+            }
+            .padding(2)
+            .background(Color.planSegment, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .frame(height: 41)
+    }
+
+    private var summary: String {
+        guard history.hasUsage else { return L10n.t(.noHistoryYet) }
+        func formatted(_ amount: Double) -> String {
+            if history.byCost { return formatPanelCost(amount) }
+            return L10n.t(.tokensCount, formatTokens(Int(amount.rounded())))
+        }
+        var text = L10n.t(.historyTotal, formatted(history.total))
+        if history.style == .bars { text += " · " + L10n.t(.dailyAverage, formatted(history.average)) }
+        if history.priceUnavailable { text += "\n" + L10n.t(.missingHistoryPrices) }
+        return text
+    }
+
+    private var bars: some View {
+        VStack(spacing: 6) {
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(history.days) { day in
+                    let highlighted = day.date == (selected ?? history.days.last?.date)
+                    let fraction = history.fraction(day)
+                    dayButton(day) {
+                        RoundedRectangle(cornerRadius: 2.5)
+                            .fill(fraction == 0 ? Color.planTrack : Color.planFill.opacity(highlighted ? 1 : 0.53))
+                            .frame(height: max(2, 95 * fraction))
+                            .overlay {
+                                if selected == day.date && fraction == 0 {
+                                    Capsule().stroke(Color.planInk, lineWidth: 1.5)
+                                }
+                            }
+                            .frame(height: 95, alignment: .bottom)
+                    }
+                }
+            }
+            .background {
+                VStack(spacing: 0) {
+                    ForEach(0..<2) { _ in
+                        Spacer()
+                        Color.planRule.opacity(0.75).frame(height: 0.5)
+                    }
+                    Spacer()
+                }
+            }
+            GeometryReader { geo in
+                let step = (geo.size.width + 2) / CGFloat(max(1, history.days.count))
+                ForEach([0, 7, 14, 21, 29], id: \.self) { index in
+                    if history.days.indices.contains(index) {
+                        let center = (CGFloat(index) + 0.5) * step - 1
+                        Text(shortDate(history.days[index].date))
+                            .frame(width: 56, alignment: index == 0 ? .leading : index == 29 ? .trailing : .center)
+                            .offset(x: min(max(0, center - 28), geo.size.width - 56))
+                    }
+                }
+            }
+            .frame(height: 14)
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(Color.planSecondary)
+        }
+        .padding(.top, 5)
+    }
+
+    private var heatmap: some View {
+        HStack(alignment: .top, spacing: 5) {
+            VStack(spacing: 2.5) {
+                ForEach(0..<7) { index in
+                    if history.days.indices.contains(index) {
+                        Text(index.isMultiple(of: 2) ? weekdayShort(history.days[index].date) : "")
+                            .frame(width: 25, height: 12, alignment: .leading)
+                    }
+                }
+            }
+            .font(.system(size: 10))
+            .padding(.top, 19)
+            VStack(spacing: 0) {
+                monthAxis
+                HStack(alignment: .top, spacing: 3) {
+                    ForEach(0..<UsageHistory.weekCount, id: \.self) { week in
+                        VStack(spacing: 2.5) {
+                            ForEach(history.days.dropFirst(week * 7).prefix(7)) { day in
+                                dayButton(day) {
+                                    RoundedRectangle(cornerRadius: 2.5)
+                                        .fill(Color.historyScale[history.intensity(day)])
+                                        .frame(height: 12)
+                                        .overlay {
+                                            if selected == day.date {
+                                                RoundedRectangle(cornerRadius: 2.5)
+                                                    .stroke(Color.planInk, lineWidth: 1.5)
+                                            }
+                                        }
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
                         }
                     }
-                    .onHover { if !$0 { hoveredDate = nil } }
                 }
             }
         }
-        .lineLimit(1)
+        .foregroundStyle(Color.planSecondary)
+        .padding(.top, 1)
     }
 
-    var expandedBars: some View {
-        let peak = trend.map(value).max() ?? 0
-        return HStack(spacing: 0) {
-            ForEach(trend) { point in
-                VStack(spacing: 7) {
-                    dayBar(point, peak: peak)
-                    Text(weekdayShort(point.date))
-                        .foregroundStyle(Color.planSecondary)
-                        .font(.system(size: 11, weight: .medium))
+    private var monthAxis: some View {
+        let calendar = Calendar(identifier: .gregorian)
+        // The first visible month may have only a few days left. Reserve
+        // two columns per label, anchoring the last month inside the grid.
+        let starts = history.days.indices.filter { index in
+            index == 0 || calendar.component(.day, from: history.days[index].date) == 1
+        }
+        return GeometryReader { geo in
+            let step = (geo.size.width + 3) / CGFloat(UsageHistory.weekCount)
+            ForEach(starts, id: \.self) { index in
+                if index != 0 || (starts.dropFirst().first ?? 14) >= 14 {
+                    Text(history.days[index].date.formatted(.dateTime.locale(uiLocale()).month(.abbreviated)))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .fixedSize()
+                        .offset(x: min(step * CGFloat(index / 7), geo.size.width - 25))
                 }
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-                .onHover { if $0 { hoveredDate = point.date } }
             }
         }
-        .frame(height: expandedHeight, alignment: .top)
-        .onHover { if !$0 { hoveredDate = nil } }
+        .frame(height: 19)
     }
 
-    private func dayBar(_ point: TrendPoint, peak: Double) -> some View {
-        let amount = value(point)
-        let proportion = peak > 0 ? amount / peak : 0
-        let highlight = point.date == (hoveredDate ?? trend.last?.date)
-        let detail = shortDate(point.date) + " · " + L10n.t(.tokensCount, formatTokens(point.tokens))
-            + (point.costAvailable ? " · " + L10n.t(.estimatedAmount, formatPanelCost(point.cost)) : "")
+    private func dayButton<Mark: View>(_ day: TrendPoint, @ViewBuilder mark: () -> Mark) -> some View {
+        Button {
+            pinned = pinned == day.date ? nil : day.date
+        } label: {
+            mark().contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside { hovered = day.date } else if hovered == day.date { hovered = nil }
+        }
+        .accessibilityLabel(detail(day))
+        .accessibilityAddTraits(pinned == day.date ? .isSelected : [])
+    }
 
-        let expanded = expandedHeight > 0
-        let height = expanded ? expandedHeight - 36 : 25
-        return RoundedRectangle(cornerRadius: expanded ? 4 : 1.5)
-            .fill(amount > 0 ? Color.planFill.opacity(highlight ? 1 : 0.34) : Color.planTrack)
-            .frame(width: expanded ? 29 : 10, height: max(2, height * proportion))
-            .frame(width: expanded ? 42 : 13, height: height, alignment: .bottom)
-            .contentShape(Rectangle())
-            .onHover { if $0 { hoveredDate = point.date } }
-            .help(detail)
-            .accessibilityLabel(detail)
+    private func detail(_ day: TrendPoint) -> String {
+        let cost = day.costAvailable ? formatPanelCost(day.cost) : "—"
+        return "\(shortDate(day.date)) · \(formatTokens(day.tokens)) · \(cost)"
     }
 }
 
-/// "2026-06-13" → "Fri" / "周四" (short weekday in the UI language).
-func weekdayShort(_ yyyy_mm_dd: String, locale: Locale = uiLocale()) -> String {
-    let parse = DateFormatter()
-    parse.locale = Locale(identifier: "en_US_POSIX")
-    parse.dateFormat = "yyyy-MM-dd"
-    guard let d = parse.date(from: yyyy_mm_dd) else { return "" }
-    return uiDateFormatter(locale: locale, pattern: "EEE", template: "EE").string(from: d)
+private extension Color {
+    static let historyScale: [Color] = [.planSegment, .planFill.opacity(0.24), .planFill.opacity(0.46),
+                                        .planFill.opacity(0.71), .planFill]
 }
 
-/// "2026-06-13" → "Jun 13" / "6月13日".
-func shortDate(_ yyyy_mm_dd: String, locale: Locale = uiLocale()) -> String {
-    let parse = DateFormatter()
-    parse.locale = Locale(identifier: "en_US_POSIX")
-    parse.dateFormat = "yyyy-MM-dd"
-    guard let date = parse.date(from: yyyy_mm_dd) else { return yyyy_mm_dd }
-    return uiDateFormatter(locale: locale, pattern: "MMM d", template: "MMMd").string(from: date)
+func weekdayShort(_ date: Date, locale: Locale = uiLocale()) -> String {
+    date.formatted(.dateTime.locale(locale).weekday(.abbreviated))
+}
+
+func shortDate(_ date: Date, locale: Locale = uiLocale()) -> String {
+    date.formatted(.dateTime.locale(locale).month(.abbreviated).day())
 }

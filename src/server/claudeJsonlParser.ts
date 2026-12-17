@@ -1,14 +1,26 @@
+import { pricingVersion } from './pricingVersion.js';
 import { claudeUsageLines } from './claudeUsageLines.js';
 import './appSettings.js';
-import { modelCost, getPricingExchangeRate } from '../shared/modelPricing.js';
+import { getPricing, modelCostWithFallback, normalizePricingModel } from '../shared/modelPricing.js';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import type { DailyEntry, DailyResponse, ProjectsResponse, Totals, BlockEntry } from '../shared/types.js';
 import { buildUsageFileIndex } from './usageFileIndex.js';
 
-export function calculateCost(inputTokens: number, cacheReadTokens: number, outputTokens: number, model: string, cacheCreationTokens = 0, timestamp?: string): number {
-  return modelCost(model, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, timestamp) ?? 0;
+export function calculateCost(
+  inputTokens: number, cacheReadTokens: number, outputTokens: number, model: string,
+  cacheCreationTokens = 0, timestamp?: string, cacheCreation?: unknown,
+): number {
+  const base = modelCostWithFallback(model, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, timestamp);
+  // The one-hour count is a subset of total writes. Replace the 5m rate
+  // only for that subset, keeping the context tier of the whole request.
+  const oneHour = (cacheCreation as { ephemeral_1h_input_tokens?: unknown } | undefined)?.ephemeral_1h_input_tokens;
+  if (typeof oneHour !== 'number' || !Number.isFinite(oneHour) || oneHour <= 0 ||
+      !normalizePricingModel(model).startsWith('claude-')) return base;
+  const rate = getPricing(model, inputTokens + cacheReadTokens + cacheCreationTokens, timestamp);
+  if (!rate || rate.cacheWrite === undefined) return base;
+  return base + Math.min(cacheCreationTokens, oneHour) * (2 * rate.input - rate.cacheWrite) / 1_000_000;
 }
 
 function totalClaudeTokens(inputTokens: number, outputTokens: number, cacheCreationTokens: number, cacheReadTokens: number): number {
@@ -26,6 +38,7 @@ interface ParsedUsage {
   outputTokens: number;
   cacheCreationTokens: number;
   cacheReadTokens: number;
+  cost: number;
   projectDir: string;
 }
 
@@ -186,9 +199,11 @@ function parseClaudeUsageFile(file: ClaudeUsageFileRef): ClaudeFileAggregate {
     if (totalTokens === 0) continue;
 
     const timestamp = obj.timestamp as string;
+    const model = (msg.model as string) || 'unknown';
     const parsedUsage = {
       timestamp,
-      model: (msg.model as string) || 'unknown',
+      model,
+      cost: calculateCost(inputTokens, cacheReadTokens, outputTokens, model, cacheCreationTokens, timestamp, usage.cache_creation),
       inputTokens,
       outputTokens,
       cacheCreationTokens,
@@ -213,7 +228,7 @@ function parseClaudeUsageFile(file: ClaudeUsageFileRef): ClaudeFileAggregate {
 function loadClaudeAggregates(): ClaudeFileAggregate[] {
   const result = buildUsageFileIndex<ClaudeFileAggregate, ClaudeUsageFileRef>({
     cacheName: 'claude-usage',
-    parserVersion: `${CLAUDE_INDEX_VERSION}:pricing-v2:${getPricingExchangeRate()}`,
+    parserVersion: `${CLAUDE_INDEX_VERSION}:${pricingVersion()}`,
     files: collectClaudeUsageFiles(),
     parseFile: parseClaudeUsageFile,
   });
@@ -346,14 +361,7 @@ function addUsageToBucket(bucket: ClaudeAggregateBucket, usage: Omit<ParsedUsage
     usage.cacheCreationTokens,
     usage.cacheReadTokens,
   );
-  const cost = calculateCost(
-    usage.inputTokens,
-    usage.cacheReadTokens,
-    usage.outputTokens,
-    usage.model,
-    usage.cacheCreationTokens,
-    usage.timestamp,
-  );
+  const cost = usage.cost;
   bucket.totalCost += cost;
 
   if (!bucket.models[usage.model]) {

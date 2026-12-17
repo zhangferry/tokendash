@@ -14,6 +14,11 @@ final class CodingPlanTableTests: XCTestCase {
                       windows: windows, status: QuotaProviderStatus(state: state, message: nil, category: nil))
     }
 
+    func testQuotaPercentDoesNotRoundPartialUsageToEmptyOrExhausted() {
+        XCTAssertEqual([0, 0.4, 1, 50.2, 99, 99.8, 100].map(CodingPlanSection.quotaPercent),
+                       ["0%", "<1%", "1%", "50%", "99%", ">99%", "100%"])
+    }
+
     func testProviderRowsKeepTheirOwnWindowsAndPeriods() {
         let section = CodingPlanSection(quotas: [
             quota("codex", name: "OpenAI Codex", windows: [
@@ -78,6 +83,17 @@ final class CodingPlanTableTests: XCTestCase {
         guard case .paired(let left, let right) = lines.first, case .fullWidth(let last) = lines.last
         else { return XCTFail("The extra limit should span the row below the pair") }
         XCTAssertEqual([left.id, right.id, last.id], ["short", "week", "month"])
+        XCTAssertEqual(section.preferredHeight, 142, "An extra period needs its own line under the pair")
+    }
+
+    func testOnlyUncommonPeriodsNeedInlineLabels() {
+        XCTAssertFalse(window("short", label: "Primary", mins: 300, used: 8).showsPeriodLabel)
+        XCTAssertFalse(window("week", label: "Secondary", mins: 10080, used: 9).showsPeriodLabel)
+        XCTAssertFalse(window("short", label: "5-Hour", mins: nil, used: 0).showsPeriodLabel)
+        XCTAssertFalse(window("week", label: "Weekly", mins: nil, used: 0).showsPeriodLabel)
+        XCTAssertTrue(window("month", label: "Monthly", mins: 43200, used: 1).showsPeriodLabel)
+        XCTAssertTrue(window("custom", label: "Weekly", mins: 1440, used: 5).showsPeriodLabel)
+        XCTAssertTrue(window("custom", label: "Primary", mins: nil, used: 0).showsPeriodLabel)
     }
 
     func testLegacyPeriodsAndSeparateModelFamiliesStayDistinct() {
@@ -124,9 +140,10 @@ final class CodingPlanTableTests: XCTestCase {
         XCTAssertEqual(rows[0].status?.state, "auth_failed")
         XCTAssertTrue(rows[0].windows.isEmpty)
         XCTAssertEqual(rows[1].windows.map(\.durationMins), [300])
+        XCTAssertEqual(section.preferredHeight, 108)
     }
 
-    func testNoVisiblePlanGivesModelUsageTheFullHeight() {
+    func testNoVisiblePlanAddsNoHeight() {
         let section = CodingPlanSection(quotas: [
             quota("codex", name: "Codex", windows: []),
             quota("kimi", name: "Kimi", state: "not_configured", windows: []),
@@ -137,11 +154,12 @@ final class CodingPlanTableTests: XCTestCase {
         XCTAssertFalse(section.hasActivePlans)
     }
 
-    func testHeightsDependOnVisibleWindowsAndRemainBounded() {
+    @MainActor
+    func testPanelGrowsForEveryVisibleLineIncludingModelFamilies() {
         let short = window("5h", label: "5-Hour", mins: 300, used: 0)
         let week = window("7d", label: "Weekly", mins: 10080, used: 1)
         let month = quota("codex", name: "OpenAI Codex", windows: [
-            window("30d", label: "Codex · Weekly", mins: 43200, used: 0),
+            window("30d", label: "Codex · Monthly", mins: 43200, used: 0),
         ])
         let pair = quota("glm", name: "GLM", windows: [short, week])
         let families = quota("antigravity", name: "Antigravity", windows: [
@@ -150,17 +168,29 @@ final class CodingPlanTableTests: XCTestCase {
             window("c", label: "5-Hour", mins: 300, used: 0, model: "Claude and GPT models"),
             window("d", label: "Weekly", mins: 10080, used: 50, model: "Claude and GPT models"),
         ])
-        XCTAssertEqual(CodingPlanSection(quotas: [month]).preferredHeight, 86)
-        XCTAssertEqual(CodingPlanSection(quotas: [pair]).preferredHeight, 92)
-        XCTAssertEqual(CodingPlanSection(quotas: [families]).preferredHeight, 123)
-        XCTAssertEqual(CodingPlanSection(quotas: [month, pair, families]).preferredHeight, 177)
-        let overflow = CodingPlanSection(quotas: [month, pair, families,
-            quota("kimi", name: "Kimi", windows: [short, week])])
-        XCTAssertEqual(overflow.preferredHeight, 177)
-        XCTAssertEqual(overflow.rows.flatMap(\.windows).count, 9)
-        XCTAssertEqual(overflow.summaryRows.count, 4)
-        XCTAssertEqual(overflow.summaryRows.first?.provider, "antigravity")
-        XCTAssertEqual(overflow.summaryRows.first?.windows.map(\.usedPercent), [0, 50])
+        XCTAssertEqual(CodingPlanSection(quotas: [month]).preferredHeight, 74)
+        XCTAssertEqual(CodingPlanSection(quotas: [pair]).preferredHeight, 74)
+        XCTAssertEqual(CodingPlanSection(quotas: [families]).preferredHeight, 108)
+
+        let state = AppState()
+        state.quotaLoadState = .loaded
+        state.isLoading = false
+        XCTAssertEqual(PanelLayout(state: state).height, 640)
+        state.quotas.append(month)
+        XCTAssertEqual(PanelLayout(state: state).height, 714)
+        state.quotas.append(pair)
+        XCTAssertEqual(PanelLayout(state: state).height, 748)
+        state.quotas.append(families)
+        XCTAssertEqual(PanelLayout(state: state).height, 816)
+        state.quotas.append(quota("kimi", name: "Kimi", windows: [short, week]))
+        let expanded = PanelLayout(state: state)
+        XCTAssertEqual(expanded.height, 850)
+        XCTAssertEqual(expanded.plans.rows.map(\.title), ["OpenAI Codex", "GLM", "Antigravity", "Claude & GPT", "Kimi"])
+        XCTAssertEqual(expanded.plans.rows.flatMap(\.windows).count, 9)
+        state.errorMessage = "Partial data"
+        XCTAssertEqual(PanelLayout(state: state).height, 876)
+        state.showSettings = true
+        XCTAssertEqual(PanelLayout(state: state).height, 650)
     }
 
     func testSameLengthModelWindowsHaveDistinctFamilies() {
@@ -177,13 +207,13 @@ final class CodingPlanTableTests: XCTestCase {
         XCTAssertEqual(plans.rows.map(\.title), ["Claude Code", "Opus", "MiniMax · M1", "M2"])
         XCTAssertEqual(plans.rows.map(\.isSecondary), [false, true, false, true])
         XCTAssertEqual(plans.rows.flatMap(\.windows).map(\.usedPercent), [12, 31, 44, 14])
-        XCTAssertEqual(plans.preferredHeight, 177, "Each distinct family has its own full-width line")
+        XCTAssertEqual(plans.preferredHeight, 176, "Each distinct family has its own full-width line")
     }
 
     func testErrorAndStaleSnapshotsDoNotMasqueradeAsFreshLimits() {
         let error = CodingPlanSection(quotas: [quota("codex", name: "Codex", state: "timed_out", windows: [])])
         XCTAssertFalse(error.hasActivePlans)
-        XCTAssertGreaterThan(error.preferredHeight, 0)
+        XCTAssertEqual(error.preferredHeight, 74)
         let retained = CodingPlanSection(quotas: [quota("codex", name: "Codex", state: "timed_out", windows: [
             window("retained", label: "Weekly", mins: 10080, used: 9),
         ])])
@@ -218,21 +248,17 @@ final class CodingPlanTableTests: XCTestCase {
     }
 
     @MainActor
-    func testQuietDayExpandsHistoryWithoutBlankModelRows() {
+    func testModelCountDoesNotResizeThePanel() {
         let state = AppState()
         state.isLoading = false
         state.quotaLoadState = .loaded
-        state.trend = [TrendPoint(date: "2026-12-12", tokens: 250, cost: 0.02)]
+        XCTAssertEqual(PanelLayout(state: state).height, 640)
         state.models = [ModelRow(name: "A", tokens: 250, cost: 0.02)]
-        let sparse = PanelLayout(state: state)
-        XCTAssertGreaterThan(sparse.weekHeight, 0)
-        XCTAssertLessThan(sparse.height, PopoverView.panelSize.height)
-        state.showSettings = true
-        XCTAssertEqual(PanelLayout(state: state).height, PopoverView.panelSize.height)
-        state.showSettings = false
+        XCTAssertEqual(PanelLayout(state: state).height, 640)
         state.models = (1...8).map { ModelRow(name: String($0), tokens: 250, cost: 0.02) }
-        XCTAssertEqual(PanelLayout(state: state).weekHeight, 0)
-        XCTAssertEqual(PanelLayout(state: state).modelsHeight, 332)
+        XCTAssertEqual(PanelLayout(state: state).height, 640)
+        state.quotaLoadState = .failed
+        XCTAssertEqual(PanelLayout(state: state).height, 666)
     }
 
     func testCompactCountdownUsesShortUnits() {

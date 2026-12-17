@@ -60,16 +60,17 @@ struct ModelUsageTable {
 
     let all: [Entry]
     let visible: [Entry]
+    let isPartial: Bool
     let supportsCost: Bool
     let byCost: Bool
-    private let total: Double
+    let total: Double
 
-    init(models: [ModelRow], summary: TodaySummary?, height: CGFloat, preferCost: Bool) {
+    init(models: [ModelRow], summary: TodaySummary?, preferCost: Bool) {
         let cost = models.reduce(0) { $0 + $1.cost }
         let tokens = models.reduce(0) { $0 + $1.tokens }
-        let priced = summary?.costAvailable != false && models.allSatisfy(\.costAvailable) && cost > 0
-        supportsCost = priced
-        byCost = preferCost && priced
+        isPartial = summary?.costAvailable == false || models.contains { !$0.costAvailable }
+        supportsCost = !isPartial && cost > 0 && models.allSatisfy { $0.cost >= 0 }
+        byCost = preferCost && supportsCost
         total = byCost ? cost : Double(tokens)
 
         // Assign colors once in token order so a cost sort moves the swatch
@@ -77,13 +78,39 @@ struct ModelUsageTable {
         var entries = models.enumerated().map { Entry(model: $0.element, colorIndex: $0.offset) }
         if byCost { entries.sort { $0.model.cost > $1.model.cost } }
         all = entries
-        let capacity = height >= 280 ? 6 : height >= 230 ? 5 : height >= 190 ? 4 : 3
+        let capacity = 4
         if entries.count <= capacity {
             visible = entries
         } else {
             let tail = entries.dropFirst(capacity - 1)
             let combined = tail.reduce(into: ModelRow(name: "", tokens: 0, cost: 0)) { $0.add($1.model) }
             visible = Array(entries.prefix(capacity - 1)) + [Entry(model: combined, colorIndex: nil)]
+        }
+    }
+
+    /// Reserve the fourth color for Other. When a previously folded model
+    /// enters the cost ranking, reuse a color freed by a model that left it.
+    func swatch(for entry: Entry) -> Int {
+        guard let index = entry.colorIndex else { return 3 }
+        guard index >= 3, all.count > 4 else { return index % 4 }
+        let ranked = visible.compactMap(\.colorIndex)
+        let spare = (0..<3).filter { !ranked.contains($0) }
+        let newcomers = ranked.filter { $0 >= 3 }
+        guard let slot = newcomers.firstIndex(of: index) else { return index % 4 }
+        return spare[slot]
+    }
+
+    /// Fractions of a clockwise turn measured from twelve o'clock.
+    /// Drawing and pointer selection use the same boundaries.
+    var slices: [Range<Double>] {
+        let weights = visible.map { max(0, share($0.model)) }
+        let last = weights.lastIndex { $0 > 0 }
+        var end = 0.0
+        return weights.indices.map { index in
+            let start = end
+            // Avoid a hairline seam from accumulating floating point fractions.
+            end = index == last ? 1 : min(1, start + weights[index])
+            return start..<end
         }
     }
 

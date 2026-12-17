@@ -1,3 +1,4 @@
+import { setPriceCatalog, setPricingExchangeRate, type PriceTable } from '../shared/modelPricing.js';
 import { parentPort } from 'node:worker_threads';
 import './appSettings.js';
 import type { AggregateOptions } from './codexParser.js';
@@ -52,7 +53,9 @@ async function run(request: WorkerRequest): Promise<unknown> {
   }
 }
 
-parentPort?.on('message', (request: WorkerRequest) => {
+parentPort?.on('message', (request: WorkerRequest & { prices?: PriceTable; exchangeRate?: number }) => {
+  if (request.prices) setPriceCatalog(request.prices);
+  if (request.exchangeRate) setPricingExchangeRate(request.exchangeRate);
   void run(request)
     .then(data => parentPort?.postMessage({ id: request.id, ok: true, data }))
     .catch(error => {

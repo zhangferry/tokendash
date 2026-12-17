@@ -10,9 +10,9 @@
  *   - 127.0.0.1 HTTP API       — all existing /api/* routes
  */
 
+import { startPriceRefresh } from './priceRefresh.js';
 import { createApp } from './index.js';
 import type { Express } from 'express';
-import http from 'node:http';
 import type { Server } from 'node:http';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
@@ -132,6 +132,7 @@ async function main() {
   const app = createApp(preferredPort, distDir);
   const { server, port } = await listenWithFallback(app, preferredPort);
 
+  server.once('close', startPriceRefresh());
   writePidFile();
   writePortFile(port);
 
@@ -151,7 +152,7 @@ async function main() {
   });
 
   // Orphan prevention: the Swift app owns this daemon's lifecycle. Arm the
-  // watcher BEFORE warm-up so a slow first JSONL parse can't leave a window
+  // watcher before accepting requests so a slow first JSONL parse can't leave a window
   // where the daemon outlives a crashing app. If the app dies without SIGTERM
   // (crash, SIGKILL, `pkill -x TokenDash`, system-shutdown race), this process
   // would be reparented to launchd and keep holding the port — forcing future
@@ -174,25 +175,9 @@ async function main() {
     }, 5000);
   }
 
-  // Warm up cache: pre-parse JSONL for all agents so first Swift fetch is fast.
-  // Best-effort — armed AFTER the watchers above so a slow parse can't delay them.
-  try {
-    const agentsRes = await new Promise<any>((resolve, reject) => {
-      http.get(`http://${TOKEN_DASH_HOST}:${port}/api/agents`, (res) => {
-        let body = '';
-        res.on('data', (chunk: string) => { body += chunk; });
-        res.on('end', () => { try { resolve(JSON.parse(body)); } catch (e) { reject(e); } });
-      }).on('error', reject);
-    });
-    const agents: string[] = agentsRes?.available ?? ['claude'];
-    await Promise.all(agents.map((agent: string) => new Promise<void>((resolve) => {
-      http.get(`http://${TOKEN_DASH_HOST}:${port}/api/daily?agent=${agent}`, (res) => {
-        res.resume(); res.on('end', () => resolve());
-      }).on('error', () => resolve());
-    })));
-  } catch (_) {
-    // Warm-up is best-effort; don't block startup
-  }
+  // Swift's BadgeUpdater.start requests all agents immediately after the
+  // readiness probe. An earlier self-request can synchronously reprice an
+  // entire history and starve that probe until the app restarts this daemon.
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

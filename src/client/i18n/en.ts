@@ -71,7 +71,7 @@ export const en = {
 
   'dashboard.tagline': 'Monitor token consumption, costs, and cache efficiency for your AI coding assistants.',
   'dashboard.updatedAt': 'Updated {time}',
-  'dashboard.pricingReference': 'Pricing reference · OpenCode Go',
+  'dashboard.pricingReference': 'Pricing reference · models.dev',
   'dashboard.pricingFormula': 'Cost = uncached input × input rate + cache reads × read rate + cache writes × write rate + output × output rate',
   'dashboard.pricingNote': 'Per million tokens in the selected currency. Base rates are shown for tiered models.',
   'dashboard.pricingLine': 'Input {input} / Cache read {cacheRead} / Output {output}',

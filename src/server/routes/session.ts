@@ -1,3 +1,4 @@
+import { pricingVersion } from '../pricingVersion.js';
 import { type Request, type Response } from 'express';
 import { cache } from '../cache.js';
 import { validateDaily } from '../../shared/schemas.js';
@@ -9,7 +10,7 @@ import { getDailyResponse as getAntigravityDailyResponse } from '../antigravityP
 
 export async function getSession(req: Request, res: Response): Promise<void> {
   const agent = req.query.agent as string || 'claude';
-  const cacheKey = `session:${agent}`;
+  const cacheKey = `${pricingVersion()}:session:${agent}`;
   try {
     const force = req.query.refresh === '1' || req.query.refresh === 'true';
     const cached = force ? undefined : cache.get(cacheKey);

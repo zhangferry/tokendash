@@ -1,3 +1,4 @@
+import { pricingVersion } from '../pricingVersion.js';
 import { type Request, type Response } from 'express';
 import { cache } from '../cache.js';
 import { validateSessionAnalytics, validateSessionDetail } from '../../shared/schemas.js';
@@ -49,7 +50,7 @@ function parseFilters(req: Request, res: Response): SessionAnalyticsFilters | un
 
 function cacheKey(agent: string, filters: SessionAnalyticsFilters, revision: string): string {
   // Revision is source metadata (path, mtime, and size) and not user content.
-  return `session-analytics:${agent}:${filters.project || 'all'}:${filters.range || 'all'}:${filters.model || 'all'}:${filters.status || 'all'}:${filters.query || ''}:${filters.cursor || ''}:${filters.limit || 20}:${revision}`;
+  return `${pricingVersion()}:session-analytics:${agent}:${filters.project || 'all'}:${filters.range || 'all'}:${filters.model || 'all'}:${filters.status || 'all'}:${filters.query || ''}:${filters.cursor || ''}:${filters.limit || 20}:${revision}`;
 }
 
 function fetchAnalytics(agent: string, filters: SessionAnalyticsFilters, revision: string) {

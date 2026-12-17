@@ -1,14 +1,28 @@
 import SwiftUI
 
-/// The parent gives unused vertical space to the model list. Keep the same
-/// height for a given set of windows, even when a percentage or reset changes.
+extension QuotaWindow {
+    fileprivate var isFiveHourLimit: Bool {
+        durationMins.map { $0 == 300 } ?? (shortWindowTag(self) == "5h")
+    }
+
+    fileprivate var isWeeklyLimit: Bool {
+        durationMins.map { $0 == 10080 } ?? (shortWindowTag(self) == "7d")
+    }
+
+    var showsPeriodLabel: Bool { !isFiveHourLimit && !isWeeklyLimit }
+}
+
+/// Every limit line adds its natural height. The popover handles scrolling
+/// when all the providers and their model families exceed the screen.
 struct CodingPlanSection: View {
     @Environment(\.colorScheme) private var colorScheme
-    @State private var showAll = false
     let rows: [Row]
 
-    private static let labelWidth: CGFloat = 117
-    private static let columnGap: CGFloat = 15
+    private static let labelWidth: CGFloat = 114
+    private static let columnGap: CGFloat = 13
+    private static let headerHeight: CGFloat = 34
+    private static let lineHeight: CGFloat = 34
+    private static let bottomInset: CGFloat = 6
 
     enum Line {
         case paired(fiveHours: QuotaWindow, weekly: QuotaWindow)
@@ -25,17 +39,11 @@ struct CodingPlanSection: View {
         let windows: [QuotaWindow]
         let status: QuotaProviderStatus?
 
-        var peakUsage: Double { windows.map(\.usedPercent).max() ?? -1 }
-
         /// Pair periods only within this model family. Extra periods keep their
         /// own labels and never create a sparse third column for other services.
         var lines: [Line] {
-            let short = windows.firstIndex { window in
-                window.durationMins.map { $0 == 300 } ?? (shortWindowTag(window) == "5h")
-            }
-            let week = windows.firstIndex { window in
-                window.durationMins.map { $0 == 10080 } ?? (shortWindowTag(window) == "7d")
-            }
+            let short = windows.firstIndex(where: \.isFiveHourLimit)
+            let week = windows.firstIndex(where: \.isWeeklyLimit)
             guard let short, let week else { return windows.map(Line.fullWidth) }
             let rest = windows.indices.filter { $0 != short && $0 != week }
             return [.paired(fiveHours: windows[short], weekly: windows[week])]
@@ -49,68 +57,30 @@ struct CodingPlanSection: View {
 
     var hasActivePlans: Bool { rows.contains { !$0.windows.isEmpty } }
 
-    private func lineCount(_ items: [Row]) -> Int {
-        items.reduce(0) { $0 + max(1, $1.lines.count) }
-    }
-
     var preferredHeight: CGFloat {
-        if rows.isEmpty { return 0 }
-        if !hasActivePlans { return min(177, CGFloat(rows.count) * 24 + 10) }
-        if rows.count == 1 && rows[0].windows.count == 1 { return 86 }
-        switch lineCount(rows) {
-        case 1: return 92
-        case 2: return 123
-        case 3: return 145
-        default: return 177
-        }
+        guard !rows.isEmpty else { return 0 }
+        // A provider with a status message and no windows still has one line.
+        let count = rows.reduce(0) { $0 + max(1, $1.lines.count) }
+        return Self.headerHeight + CGFloat(count) * Self.lineHeight + Self.bottomInset
     }
 
     private var chinese: Bool { L10n.language == .zhHans }
-    private var overflows: Bool { hasActivePlans && lineCount(rows) > 4 }
-
-    /// Keep the most constrained family per provider when the full list
-    /// exceeds four lines. Its companion period still fits alongside it.
-    var summaryRows: [Row] {
-        let groups = Dictionary(grouping: rows, by: \.provider)
-        return rows.filter { !$0.isSecondary }.map { row in
-            guard let family = groups[row.provider]?.max(by: { $0.peakUsage < $1.peakUsage }),
-                  let highest = family.windows.max(by: { $0.usedPercent < $1.usedPercent }) else { return row }
-            let limits = family.lines.count == 1 ? family.windows : [highest]
-            return Row(id: row.id, provider: row.provider, title: row.title, plan: row.plan,
-                       isSecondary: false, stale: row.stale, windows: limits, status: row.status)
-        }.sorted { $0.peakUsage > $1.peakUsage }
-    }
 
     var body: some View {
         if !rows.isEmpty {
-            let items = overflows && !showAll ? summaryRows : rows
-            let count = lineCount(items)
-            let needsScroll = hasActivePlans ? count > 4 : count > 6
-            let paired = items.contains { $0.lines.count < $0.windows.count }
             VStack(spacing: 0) {
-                if rows.count == 1, rows[0].windows.count == 1, let window = rows[0].windows.first {
-                    singleWindow(rows[0], window)
-                } else {
-                    if needsScroll {
-                        ScrollView(.vertical) {
-                            LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
-                                Section {
-                                    windowList(items, height: hasActivePlans ? 35 : 24)
-                                } header: {
-                                    if hasActivePlans { header(paired: paired).background(Color.planSurface) }
-                                }
+                header
+                ForEach(rows) { row in
+                    providerView(row)
+                        .overlay(alignment: .top) {
+                            if !row.isSecondary && row.id != rows.first?.id {
+                                Color.planRule.opacity(0.75).frame(height: 0.5)
                             }
                         }
-                        .id(showAll)
-                    } else {
-                        if hasActivePlans { header(paired: paired) }
-                        let height = (preferredHeight - (hasActivePlans ? 39 : 10)) / CGFloat(count)
-                        windowList(items, height: min(54, height))
-                    }
                 }
             }
-            .frame(height: preferredHeight, alignment: hasActivePlans && lineCount(rows) > 1 ? .top : .center)
-            .overlay(alignment: .bottom) { Color.planRule.frame(height: 0.5) }
+            .padding(.bottom, Self.bottomInset)
+            .overlay(alignment: .top) { Color.planRule.frame(height: 0.5) }
         }
     }
 
@@ -165,8 +135,8 @@ struct CodingPlanSection: View {
 
     /// MCP/tool limits are independent of general coding usage.
     private static func isMCPWindow(_ window: QuotaWindow) -> Bool {
-        let l = (window.id + " " + window.label).lowercased()
-        return l.contains("mcp") || l.contains("time_limit") || l.contains("monthly-tool")
+        let label = (window.id + " " + window.label).lowercased()
+        return label.contains("mcp") || label.contains("time_limit") || label.contains("monthly-tool")
     }
 
     static func dimensionTitle(_ mins: Int, language: AppLanguage = .english) -> String {
@@ -187,141 +157,66 @@ struct CodingPlanSection: View {
         return "\(minutes)-minute limit"
     }
 
-    // MARK: - One window
+    // MARK: - Quota table
 
-    private func singleWindow(_ row: Row, _ window: QuotaWindow) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 7) {
-                providerLabel(row, large: true)
-                Spacer(minLength: 4)
-                let percent = usageText(window)
-                Text(window.isUnlimited == true ? "∞" : chinese ? "已用 \(percent)" : "\(percent) used")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .monospacedDigit()
-                    .fixedSize()
-            }
-            .frame(height: 24)
-            meter(window).frame(height: 7).padding(.vertical, 7)
-            HStack {
-                Text(period(window, long: true))
-                Spacer()
-                if let iso = window.resetsAt, let reset = formatResetCountdown(iso, language: L10n.language) {
-                    if reset == resetSoonSentinel {
-                        Text(chinese ? L10n.t(.resetsSoon) : "Resets soon")
-                    } else {
-                        Text(chinese ? "\(reset)重置" : "Resets \(reset)")
-                    }
-                }
-            }
-            .font(.system(size: 11.5, weight: .medium))
-            .foregroundStyle(Color.planSecondary)
-            .frame(height: 18)
-        }
-        .accessibilityElement(children: .combine)
-        .help(cellTooltip(row, window))
+    private var header: some View {
+        Text(chinese ? L10n.t(.codingPlans) : "Coding plans")
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(Color.planInk)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: Self.headerHeight)
     }
 
-    // MARK: - Multiple periods
-
-    private var fiveHourTitle: String { chinese ? "5 小时" : "5 hours" }
-    private var weeklyTitle: String { chinese ? "周额度" : "Weekly" }
-
-    private func header(paired: Bool) -> some View {
-        HStack(spacing: 0) {
-            HStack(spacing: 4) {
-                Text(chinese ? L10n.t(.codingPlans) : "Coding plans")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Color.planInk)
-                if overflows {
-                    Button { showAll.toggle() } label: {
-                        Image(systemName: showAll ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 10, weight: .semibold))
-                            .frame(width: 17, height: 24).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).foregroundStyle(Color.planTint)
-                    .help(showAll ? (chinese ? "收起" : "Collapse") : (chinese ? "显示全部额度" : "Show all limits"))
-                }
-            }
-            .frame(width: Self.labelWidth, alignment: .leading)
-            if paired {
-                HStack(spacing: Self.columnGap) {
-                    Text(fiveHourTitle).frame(maxWidth: .infinity, alignment: .leading)
-                    Text(weeklyTitle).frame(maxWidth: .infinity, alignment: .leading)
-                }
-            } else {
-                Text(chinese ? "已用" : "Used")
-                Spacer()
-                Text(chinese ? "重置" : "Reset")
-            }
-        }
-        .lineLimit(1).minimumScaleFactor(0.9)
-        .font(.system(size: 11, weight: .medium))
-        .foregroundStyle(Color.planSecondary)
-        .frame(height: 32)
-    }
-
-    private func windowList(_ items: [Row], height: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            ForEach(items) { row in
-                Group {
-                    if row.windows.isEmpty, let status = row.status {
-                        Label("\(row.title) · \(statusMessage(status))", systemImage: "exclamationmark.triangle")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color.planSecondary)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .frame(height: height)
-                            .help(statusMessage(status))
-                    } else {
-                        VStack(spacing: 0) {
-                            ForEach(Array(row.lines.enumerated()), id: \.offset) { index, line in
-                                HStack(spacing: 0) {
-                                    HStack(spacing: 0) {
-                                        if index == 0 { providerLabel(row) }
-                                    }
-                                    .frame(width: Self.labelWidth, alignment: .leading)
-                                    switch line {
-                                    case .paired(let fiveHours, let weekly):
-                                        HStack(spacing: Self.columnGap) {
-                                            limitCell(row, fiveHours)
-                                            limitCell(row, weekly)
-                                        }
-                                    case .fullWidth(let window):
-                                        limitCell(row, window, showPeriod: true)
-                                    }
-                                }
-                                .frame(height: height)
-                            }
+    @ViewBuilder
+    private func providerView(_ row: Row) -> some View {
+        if row.windows.isEmpty, let status = row.status {
+            Label("\(row.title) · \(statusMessage(status))", systemImage: "exclamationmark.triangle")
+                .font(.system(size: 11))
+                .foregroundStyle(Color.planSecondary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: Self.lineHeight)
+                .help(statusMessage(status))
+        } else {
+            VStack(spacing: 0) {
+                ForEach(Array(row.lines.enumerated()), id: \.offset) { index, line in
+                    HStack(spacing: Self.columnGap) {
+                        HStack(spacing: 0) {
+                            if index == 0 { providerLabel(row) }
+                        }
+                        .frame(width: Self.labelWidth, alignment: .leading)
+                        switch line {
+                        case .paired(let fiveHours, let weekly):
+                            limitCell(row, fiveHours)
+                            limitCell(row, weekly)
+                        case .fullWidth(let window):
+                            limitCell(row, window)
                         }
                     }
-                }
-                .overlay(alignment: .top) {
-                    if !row.isSecondary && row.id != items.first?.id {
-                        Color.planRule.opacity(0.75).frame(height: 0.5)
-                    }
+                    .frame(height: Self.lineHeight)
                 }
             }
         }
     }
 
-    private func providerLabel(_ row: Row, large: Bool = false) -> some View {
-        HStack(spacing: large ? 7 : 5) {
+    private func providerLabel(_ row: Row) -> some View {
+        HStack(spacing: 5) {
             if row.isSecondary {
                 Image(systemName: "arrow.turn.down.right")
                     .font(.system(size: 9))
                     .frame(width: 15)
                     .foregroundStyle(Color.planSecondary)
             } else if let icon = PlanArtwork.provider(row.provider, dark: colorScheme == .dark) {
-                icon.resizable().scaledToFit().frame(width: large ? 18 : 15, height: large ? 18 : 15)
+                icon.resizable().scaledToFit().frame(width: 15, height: 15)
             } else {
                 Image(systemName: "chevron.left.forwardslash.chevron.right")
-                    .font(.system(size: large ? 13 : 11, weight: .semibold))
-                    .frame(width: large ? 18 : 15)
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 15)
                     .foregroundStyle(Color.planSecondary)
             }
             Text(row.title)
-                .font(.system(size: large ? 14 : row.isSecondary ? 10.5 : 11.5,
-                              weight: large ? .bold : row.isSecondary ? .medium : .semibold))
+                .font(.system(size: row.isSecondary ? 11 : 11.5,
+                              weight: row.isSecondary ? .medium : .semibold))
                 .foregroundStyle(row.isSecondary ? Color.planSecondary : .planInk)
                 .layoutPriority(1)
             if row.stale, !row.isSecondary {
@@ -333,8 +228,8 @@ struct CodingPlanSection: View {
             } else if let plan = row.plan, !plan.isEmpty {
                 ViewThatFits(in: .horizontal) {
                     Text(plan)
-                        .font(.system(size: 9, weight: .semibold))
-                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .font(.system(size: 10, weight: .semibold))
+                        .padding(.horizontal, 4).padding(.vertical, 1)
                         .foregroundStyle(Color.planTint)
                         .background(Color.planTint.opacity(0.12), in: Capsule())
                         .fixedSize()
@@ -345,37 +240,37 @@ struct CodingPlanSection: View {
         .lineLimit(1)
     }
 
-    private func limitCell(_ row: Row, _ window: QuotaWindow, showPeriod: Bool = false) -> some View {
+    private func limitCell(_ row: Row, _ window: QuotaWindow) -> some View {
         let reset = window.resetsAt.flatMap { compactResetCountdown($0, language: L10n.language) }
-        let tag = period(window)
         return VStack(spacing: 4) {
             HStack(spacing: 4) {
-                if showPeriod {
-                    Text(window.durationMins == 10080 || tag == "7d" ? weeklyTitle : tag)
+                if window.showsPeriodLabel {
+                    Text(period(window))
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(Color.planSecondary)
                         .padding(.trailing, 2)
                 }
                 Text(usageText(window))
                     .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(window.isUnlimited != true && window.usedPercent >= 80 ? Color.red : .planInk)
                     .fixedSize()
                 Spacer(minLength: 0)
                 if let reset {
                     HStack(spacing: 2) {
                         Image(systemName: "arrow.counterclockwise").font(.system(size: 8.5, weight: .medium))
-                        Text(reset).font(.system(size: 10.5, weight: .medium)).minimumScaleFactor(0.82)
+                        Text(reset).font(.system(size: 10, weight: .medium)).minimumScaleFactor(0.82)
                     }
                     .foregroundStyle(Color.planSecondary)
                 }
             }
-            meter(window).frame(height: 4.5)
+            meter(window).frame(height: 4)
         }
         .frame(maxWidth: .infinity)
         .monospacedDigit()
         .lineLimit(1)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(row.title), \(tag), \(usageText(window)), \(reset ?? "—")")
+        .accessibilityLabel(cellTooltip(row, window))
         .help(cellTooltip(row, window))
     }
 
@@ -395,8 +290,13 @@ struct CodingPlanSection: View {
 
     private func usageText(_ window: QuotaWindow) -> String {
         if window.isUnlimited == true { return "∞" }
-        if window.usedPercent > 0 && window.usedPercent < 1 { return "<1%" }
-        return "\(Int(window.usedPercent.rounded()))%"
+        return Self.quotaPercent(window.usedPercent)
+    }
+
+    static func quotaPercent(_ value: Double) -> String {
+        if value > 0 && value < 1 { return "<1%" }
+        if value > 99 && value < 100 { return ">99%" }
+        return "\(Int(value.rounded()))%"
     }
 
     private func usageColor(_ usedPercent: Double) -> Color {
@@ -407,8 +307,9 @@ struct CodingPlanSection: View {
 
     private func cellTooltip(_ row: Row, _ window: QuotaWindow) -> String {
         var parts = [row.title, row.plan, period(window, long: true)].compactMap { $0 }
-        if overflows && !showAll { parts.append(window.label) }
         if window.durationMins == nil { parts.append(window.label) }
+        parts.append(window.isUnlimited == true ? L10n.t(.unlimitedQuota) :
+            L10n.t(.quotaUsage, Self.quotaPercent(window.usedPercent), Self.quotaPercent(window.remainingPercent)))
         if row.stale { parts.append(row.status.map(statusMessage) ?? L10n.t(.stale)) }
         if let iso = window.resetsAt, let date = parseISO(iso) {
             let absolute = uiDateFormatter(pattern: "HH:mm", template: "Hm").string(from: date)
@@ -444,12 +345,12 @@ private func parseISO(_ iso: String) -> Date? {
 /// Derive a short tag from a window: 5h / 7d / MCP / Opus. Only used for windows
 /// without a `durationMins`.
 func shortWindowTag(_ window: QuotaWindow) -> String {
-    let l = (window.label + " " + window.id).lowercased()
-    if l.contains("5-hour") || l.contains("5h") { return "5h" }
-    if l.contains("weekly") || l.contains("7d") || l.contains("7-day") { return "7d" }
-    if l.contains("monthly") || l.contains("30-day") || l.contains("30d") { return "30d" }
-    if l.contains("opus") { return "Opus" }
-    if l.contains("primary") { return "Now" }
+    let label = (window.label + " " + window.id).lowercased()
+    if label.contains("5-hour") || label.contains("5h") { return "5h" }
+    if label.contains("weekly") || label.contains("7d") || label.contains("7-day") { return "7d" }
+    if label.contains("monthly") || label.contains("30-day") || label.contains("30d") { return "30d" }
+    if label.contains("opus") { return "Opus" }
+    if label.contains("primary") { return "Now" }
     // Fallback: first token of the label.
     return window.label.split(separator: " ").first.map(String.init) ?? window.label
 }

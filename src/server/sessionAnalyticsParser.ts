@@ -1,6 +1,7 @@
+import { pricingVersion } from './pricingVersion.js';
 import { detectAvailableAgents } from './agentDetection.js';
 import { projectName as canonicalProjectName } from '../shared/projectNames.js';
-import { getPricingExchangeRate, normalizePricingModel } from '../shared/modelPricing.js';
+import { normalizePricingModel } from '../shared/modelPricing.js';
 import { readOpenCodeTranscripts, readPiTranscript, type TranscriptMessage } from './sessionTranscripts.js';
 import { structuredToolCall, type ToolCallRecord } from './analyticsParser.js';
 import { claudeMessageKey, claudeUsageLines } from './claudeUsageLines.js';
@@ -773,7 +774,7 @@ function claudeSessionsFromFile(filepath: string): MutableClaudeSession[] {
       ? new Set(content.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object').map(item => item.type))
       : new Set<unknown>();
     if (totalTokens > 0) {
-      const cost = calculateClaudeCost(inputTokens, cacheReadTokens, outputTokens, model, cacheCreationTokens, timestamp);
+      const cost = calculateClaudeCost(inputTokens, cacheReadTokens, outputTokens, model, cacheCreationTokens, timestamp, usage.cache_creation);
       session.models.add(model);
       session.totalTokens += totalTokens;
       session.totalCost += cost;
@@ -1002,7 +1003,7 @@ export function extractSessionToolCalls(agent: string, project?: string): ToolCa
 }
 
 function loadSource(agent: string, revision: string): SessionSource {
-  const cacheKey = `${agent}:${revision}:${getPricingExchangeRate()}`;
+  const cacheKey = `${agent}:${revision}:${pricingVersion()}`;
   const cached = sourceCache.get(cacheKey);
   if (cached) return cached;
   // Keep only the current source revision for each agent; revisions change as logs append.

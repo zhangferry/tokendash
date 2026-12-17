@@ -45,10 +45,9 @@ describe('bundled daemon entrypoint', () => {
           ...process.env,
           HOME: home, USERPROFILE: home,
           CODEX_HOME: join(home, '.codex'), TOKENDASH_CODEX_HOME: '', TOKENDASH_CODEX_HOMES: '',
-          // Keep the profile truly empty: a host DSH_HOME (e.g. when run from
-          // DeepSeek Harness) would make warm-up scan the real DeepSeek logs
-          // and block the event loop long enough for the fetches to time out.
+          // Keep this test isolated from a host DeepSeek Harness profile.
           DSH_HOME: join(home, '.dsh'),
+          TOKENDASH_DISABLE_PRICE_REFRESH: '1',
           NODE_PATH: resolve('node_modules'),
           TOKENDASH_SETTINGS_FILE: join(home, '.tokendash', 'settings.json'),
         },
@@ -71,6 +70,11 @@ describe('bundled daemon entrypoint', () => {
       expect(await info.json()).toMatchObject({ packageName: '@zhangferry-dev/tokendash', version: '9.9.9' });
       const dashboard = await fetch(`http://127.0.0.1:${port}/`);
       expect(await dashboard.text()).toContain('Empty profile dashboard');
+      const pricing = await fetch(`http://127.0.0.1:${port}/api/pricing`);
+      const { prices } = await pricing.json();
+      expect(prices['gpt-6.3-astra']).toMatchObject({ input: 8, output: 40, cacheRead: 0.4 });
+      expect(prices['glm-5.4']).toMatchObject({ input: 1.4, output: 4.4, cacheRead: 0.26 });
+
       await new Promise(done => setTimeout(done, 200));
       expect(child.exitCode, output).toBeNull();
       expect(output).not.toContain('No AI coding assistant data found');

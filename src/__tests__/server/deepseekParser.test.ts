@@ -100,7 +100,7 @@ describe('DeepSeek Harness token accounting', () => {
     appendFileSync(path, deepseekJsonl([deepseekMessage(2, deepseekUsage(50, 10, 0))]));
     expect(getDeepseekRevision()).not.toBe(revision);
     expect(getDailyResponse().totals.totalTokens).toBe(380);
-    const original = write([deepseekMessage(1, deepseekUsage(1_000_000, 0, 0), { model: 'claude-fable-5', provider: 'test' })], 'pricing');
+    const original = write([deepseekMessage(1, deepseekUsage(1_000_000, 0, 0), { model: 'ernie-5.1', provider: 'test' })], 'pricing');
     const firstCost = parseAllDeepseekSessions().find(session => session.id === 'pricing')!.tokenEvents[0].cost;
     expect(firstCost).toBeGreaterThan(0);
     setPricingExchangeRate(12);

@@ -75,10 +75,8 @@ import AppKit
 
     func start(port: Int) {
         applyPort(port)
-        // Prime detail state once on launch so the first popover open isn't
-        // empty — dormant mode afterwards only refreshes the badge. All
-        // cache-served (warm-up has filled daily/blocks/projects), and quota
-        // runs async so it never blocks this initial paint.
+        // This is the first full usage request, after daemon readiness.
+        // Quota runs separately so slow providers don't block the first paint.
         Task { await self.performFullUpdate(forceRefresh: false, forceQuota: false) }
         scheduleBackgroundFull()
         setMode(.dormant)   // app launches with popover hidden
@@ -296,6 +294,7 @@ import AppKit
             ? popoverRefreshInterval
             : min(popoverRefreshInterval, 5 * 60)
         if let lastUpdatedAt = state.lastUpdatedAt,
+           Calendar.current.isDate(lastUpdatedAt, inSameDayAs: currentTime),
            currentTime.timeIntervalSince(lastUpdatedAt) < throttle {
             return false
         }
@@ -317,7 +316,7 @@ import AppKit
             let agents = agentsResp.available
             self.activeAgents = agents
 
-            let today = todayString()
+            let today = todayString(now())
             var totalTokens = 0
             var totalCost = 0.0
             var costAvailable = true
@@ -416,7 +415,10 @@ import AppKit
             }
             try status.requireSuccess(sourceCount: agents.count)
 
-            let today = todayString()
+            // Keep the summary, history, and throttle on the same local day,
+            // even when a quota request completes after midnight.
+            let snapshotTime = now()
+            let today = todayString(snapshotTime)
             var totalTokens = 0, totalInput = 0, totalOutput = 0, totalCacheRead = 0, totalCacheWrite = 0
             var totalCost = 0.0
             var costAvailable = status.failedSources.isEmpty
@@ -442,25 +444,21 @@ import AppKit
             if pulseEnabled, dailyResults.count == agents.count {
                 self.recordPulseObservation(
                     totalTokens: totalTokens, inputTokens: totalInput, outputTokens: totalOutput,
-                    date: today, at: Date())
+                    date: today, at: snapshotTime)
             }
-            let (computedBuckets, granularityMatched) = computeBuckets(blocks: blockResults)
+            let (computedBuckets, granularityMatched) = computeBuckets(blocks: blockResults, at: snapshotTime)
             let computedProjects = computeProjects(projects: projectResults, today: today)
-            // Stale-while-revalidate fallback: if this fetch came back without
-            // today data (e.g. daemon warm-up still running), keep the previous
-            // view rather than show an empty chart. The next refresh replaces it.
-            // Only retain data of the SAME granularity — an empty fine-grained
-            // rolling window is a legitimate state (quiet hours) and must show
-            // as a zero line, not freeze the previous buckets forever.
+            // During daemon warm-up, reuse data only from this same local day.
+            let sameDay = state.usageUpdatedAt.map { Calendar.current.isDate($0, inSameDayAs: snapshotTime) } == true
             let sameGranularity = state.hourlyData.first?.minutes == computedBuckets.first?.minutes
-            let hourly = (computedBuckets.allSatisfy { $0.tokens == 0 }
-                          && sameGranularity
+            let hourly = (sameDay && sameGranularity
+                          && computedBuckets.allSatisfy { $0.tokens == 0 }
                           && state.hourlyData.contains { $0.tokens > 0 })
                 ? state.hourlyData : computedBuckets
-            let projectRows = (computedProjects.isEmpty && !state.projects.isEmpty)
-                ? state.projects : computedProjects
+            let projectRows = sameDay && computedProjects.isEmpty ? state.projects : computedProjects
             let modelRows = computeModels(daily: dailyResults, today: today, complete: status.failedSources.isEmpty)
-            let trendPoints = computeTrend(daily: dailyResults, complete: status.failedSources.isEmpty)
+            let trendPoints = UsageHistory.aggregate(
+                dailyResults, complete: status.failedSources.isEmpty, through: snapshotTime)
 
             // Detail state (cache-served, instant) — painted BEFORE quota so the
             // popover isn't blocked on upstream quota calls (which can take 1-2s).
@@ -469,7 +467,7 @@ import AppKit
             self.state.tooltipText = L10n.t(.tooltipTodayCache, tokenStr, costLabel, formatPercent(cacheRate))
                 + (status.warning.map { " | \($0)" } ?? "")
             self.state.todaySummary = summary
-            self.state.usageUpdatedAt = now()
+            self.state.usageUpdatedAt = snapshotTime
             self.state.cacheRate = cacheRate
             self.state.errorMessage = status.warning
             if !granularityMatched {
@@ -492,7 +490,7 @@ import AppKit
             // popover, and manual refreshes do, even when the automatic paths are
             // cache-served.
             if shouldRecordRefreshTime {
-                self.state.lastUpdatedAt = now()
+                self.state.lastUpdatedAt = snapshotTime
             }
         } catch {
             NSLog("[TokenDash] full update error: \(error.localizedDescription)")
@@ -621,12 +619,12 @@ import AppKit
 
     /// Blocks are always fetched at the finest granularity; every chart range
     /// derives from this one base locally, so switching tabs needs no refetch.
-    private func computeBuckets(blocks: [BlocksResponse]) -> (buckets: [TimeBucket], matched: Bool) {
-        let result = UsageBucketAggregator.aggregate(blocks, now: Date())
+    private func computeBuckets(blocks: [BlocksResponse], at date: Date) -> (buckets: [TimeBucket], matched: Bool) {
+        let result = UsageBucketAggregator.aggregate(blocks, now: date)
         guard result.granularityMatched else {
             // Legacy daemon ignored granularity — keep Today-shaped buckets so
             // the chart detects them and renders the Today view.
-            return (UsageBucketAggregator.legacyHourBuckets(blocks, now: Date()), false)
+            return (UsageBucketAggregator.legacyHourBuckets(blocks, now: date), false)
         }
         return (result.buckets, true)
     }
@@ -657,33 +655,6 @@ import AppKit
     private func computeModels(daily: [DailyResponse], today: String, complete: Bool) -> [ModelRow] {
         let entries = daily.compactMap { $0.daily.first { $0.date == today } }
         return ModelRow.aggregate(entries, complete: complete)
-    }
-
-    /// Last 7 days (oldest → newest) aggregated cost + tokens across all agents.
-    private func computeTrend(daily: [DailyResponse], complete: Bool) -> [TrendPoint] {
-        var byDate: [String: (tokens: Int, cost: Double, costAvailable: Bool)] = [:]
-        for data in daily {
-            for entry in data.daily {
-                var t = byDate[entry.date] ?? (0, 0, complete)
-                t.tokens += entry.totalTokens
-                t.cost += entry.totalCost
-                t.costAvailable = t.costAvailable && entry.costAvailable != false
-                byDate[entry.date] = t
-            }
-        }
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "en_US_POSIX")
-        fmt.dateFormat = "yyyy-MM-dd"
-        let cal = Calendar.current
-        let todayStart = cal.startOfDay(for: Date())
-        return (0..<7).reversed().map { i in
-            guard let d = cal.date(byAdding: .day, value: -i, to: todayStart) else {
-                return TrendPoint(date: "", tokens: 0, cost: 0)
-            }
-            let key = fmt.string(from: d)
-            let t = byDate[key] ?? (0, 0, complete)
-            return TrendPoint(date: key, tokens: t.tokens, cost: t.cost, costAvailable: t.costAvailable)
-        }
     }
 
     // MARK: - Badge image rendering

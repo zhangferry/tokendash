@@ -427,6 +427,9 @@ export async function mockApiRoutes(
     }
 
     switch (path) {
+      case 'pricing':
+        await route.fulfill({ json: { prices: {} } });
+        return;
       case 'agents':
         if (overrides.emptyAgents) {
           await route.fulfill({ json: generateAgentsResponse([]) });

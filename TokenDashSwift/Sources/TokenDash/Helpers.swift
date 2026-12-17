@@ -89,11 +89,11 @@ func shortModelName(_ id: String) -> String {
     return type
 }
 
-func todayString() -> String {
+func todayString(_ date: Date = Date()) -> String {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US_POSIX")
     f.dateFormat = "yyyy-MM-dd"
-    return f.string(from: Date())
+    return f.string(from: date)
 }
 
 /// Locale for formatters that produce UI text (weekday / month names).

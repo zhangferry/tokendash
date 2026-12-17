@@ -188,6 +188,26 @@ CLI executable. If the CLI is unavailable or signed out, the Antigravity card
 shows an actionable status; failed refreshes retain previously fetched limits.
 Credentials entered for other providers are stored in `~/.tokendash/credentials.json` with owner-only file permissions.
 
+## How costs are estimated
+
+TokenDash uses current public API rates to estimate the cost of past and present
+usage. Subscription fees, negotiated contracts, regional pricing and service-tier
+discounts can produce different bills. In particular, GLM uses the international
+Z.ai USD reference rates. The dashboard uses the configured exchange rate for
+currency conversion and for models priced only in the bundled AMAX CNY catalog.
+
+The local server checks for updated USD token rates on startup and then every
+six hours. It downloads the same public [models.dev catalog](https://models.dev/)
+for every installation, without sending model names, logs or usage. It keeps
+the last usable rates locally and ships with an offline snapshot. Set
+`TOKENDASH_DISABLE_PRICE_REFRESH=1` in the server environment to use bundled
+rates only. Time-dependent rates, older models and AMAX prices are bundled.
+
+If a rate is missing, TokenDash prefers a recorded cost when available. For a
+known model without a separate cache rate, the estimate uses the model's input
+rate for that component. Unrecognized models without a recorded cost use the
+GPT-6.1 Sol reference rate. See [pricing sources and update instructions](docs/research/2026-12-17-model-pricing.md).
+
 ## Privacy
 
 TokenDash is local-first:

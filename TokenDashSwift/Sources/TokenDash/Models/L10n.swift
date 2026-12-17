@@ -78,8 +78,10 @@ enum L10n {
         // Coding plan table
         case unavailable, resetsSoon, resetsCountdown, resetsAt
         // Popover / header
-        case updatedTime, tokensToday, estimatedToday, estimatedAmount, tokensAmount, quotaUnavailable
-        case loadingUsageData, trend7Day, trend7DayTokens, noHistoryYet, weekAndDailyAvg, todayAt,
+        case updatedTime, tokensToday, costToday, tokensAmount, quotaUnavailable
+        case usageHistory, historyDays, historyWeeks, dailyBars, calendarHeatmap, historyTotal,
+             historyCost, dailyAverage, missingHistoryPrices, quotaUsage, unlimitedQuota
+        case loadingUsageData, noHistoryYet, todayAt,
              refreshingUsageData, refreshUsageData, partialEstimate, cacheRate, openWebDashboard, startingService
         // Chart / usage
         case noUsageYet, noUsageYetSentence, startSessionHint, tokensCount, input, output, cachedTokens,
@@ -112,8 +114,8 @@ enum L10n {
     }
 
     static let en: [Key: String] = [
-        .updatedTime: "Updated %@", .tokensToday: "tokens today", .estimatedToday: "est. cost today",
-        .estimatedAmount: "%@ est.", .tokensAmount: "%@ tokens", .quotaUnavailable: "Couldn’t refresh coding plans",
+        .updatedTime: "Updated %@", .tokensToday: "tokens today", .costToday: "cost today",
+        .tokensAmount: "%@ tokens", .quotaUnavailable: "Couldn’t refresh coding plans",
         .refresh: "Refresh", .refreshing: "Refreshing…", .dashboard: "Dashboard", .settings: "Settings",
         .quit: "Quit", .copy: "Copy", .done: "Done", .cancel: "Cancel", .save: "Save", .close: "Close",
         .loading: "Loading…", .retry: "Retry",
@@ -160,8 +162,12 @@ enum L10n {
         // Coding plan table
         .unavailable: "Unavailable", .resetsSoon: "resets soon", .resetsCountdown: "resets %@ · %@", .resetsAt: "resets %@",
         // Popover / header
-        .loadingUsageData: "Loading usage data…", .trend7Day: "7-DAY TREND", .trend7DayTokens: "7-DAY TOKENS",
-        .noHistoryYet: "No history yet.", .weekAndDailyAvg: "%@ wk · %@/day", .todayAt: "Today · %@",
+        .usageHistory: "History", .historyDays: "30 days", .historyWeeks: "20 weeks",
+        .dailyBars: "30-day bar chart", .calendarHeatmap: "20-week heatmap",
+        .historyTotal: "Total %@", .historyCost: "Cost", .dailyAverage: "%@/day",
+        .quotaUsage: "%@ used · %@ remaining", .unlimitedQuota: "Unlimited",
+        .missingHistoryPrices: "Showing tokens because some days have incomplete pricing.",
+        .loadingUsageData: "Loading usage data…", .noHistoryYet: "No history yet.", .todayAt: "Today · %@",
         .refreshingUsageData: "Refreshing usage data…", .refreshUsageData: "Refresh usage data",
         .partialEstimate: "Partial estimate", .cacheRate: "%@ cache", .openWebDashboard: "Open web dashboard",
         .startingService: "Starting service…",
@@ -185,8 +191,8 @@ enum L10n {
     ]
 
     static let zhHans: [Key: String] = [
-        .updatedTime: "%@ 更新", .tokensToday: "今日 Token", .estimatedToday: "今日预估费用",
-        .estimatedAmount: "预估 %@", .tokensAmount: "%@ Token", .quotaUnavailable: "暂时无法刷新套餐额度",
+        .updatedTime: "%@ 更新", .tokensToday: "今日 Token", .costToday: "今日费用",
+        .tokensAmount: "%@ Token", .quotaUnavailable: "暂时无法刷新套餐额度",
         .refresh: "刷新", .refreshing: "刷新中…", .dashboard: "仪表盘", .settings: "设置",
         .quit: "退出", .copy: "复制", .done: "完成", .cancel: "取消", .save: "保存", .close: "关闭",
         .loading: "加载中…", .retry: "重试",
@@ -233,8 +239,12 @@ enum L10n {
         // Coding plan table
         .unavailable: "不可用", .resetsSoon: "即将重置", .resetsCountdown: "%@重置 · %@", .resetsAt: "%@ 重置",
         // Popover / header
-        .loadingUsageData: "正在加载用量数据…", .trend7Day: "7 天趋势", .trend7DayTokens: "7 天 Tokens",
-        .noHistoryYet: "暂无历史记录。", .weekAndDailyAvg: "%@ 周 · %@/天", .todayAt: "今天 · %@",
+        .usageHistory: "用量历史", .historyDays: "近 30 天", .historyWeeks: "近 20 周",
+        .dailyBars: "近 30 天柱状图", .calendarHeatmap: "近 20 周热力图",
+        .historyTotal: "合计 %@", .historyCost: "费用", .dailyAverage: "日均 %@",
+        .quotaUsage: "已用 %@ · 剩余 %@", .unlimitedQuota: "不限量",
+        .missingHistoryPrices: "部分日期的价格不完整，历史图按 Token 数量展示。",
+        .loadingUsageData: "正在加载用量数据…", .noHistoryYet: "暂无历史记录。", .todayAt: "今天 · %@",
         .refreshingUsageData: "正在刷新用量数据…", .refreshUsageData: "刷新用量数据",
         .partialEstimate: "部分估算", .cacheRate: "缓存 %@", .openWebDashboard: "打开网页仪表盘",
         .startingService: "正在启动服务…",

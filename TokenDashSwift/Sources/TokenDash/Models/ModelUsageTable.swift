@@ -14,7 +14,7 @@ extension ModelRow {
                                      inputTokens: entry.inputTokens, outputTokens: entry.outputTokens,
                                      cacheReadTokens: entry.cacheReadTokens, cacheWriteTokens: entry.cacheCreationTokens)
             for part in parts {
-                let tokens = part.inputTokens + part.outputTokens + part.cacheReadTokens + part.cacheCreationTokens
+                let tokens = part.totalTokens ?? (part.inputTokens + part.outputTokens + part.cacheReadTokens + part.cacheCreationTokens)
                 let row = ModelRow(name: part.modelName, tokens: tokens, cost: part.cost,
                                    costAvailable: complete && part.costAvailable != false,
                                    inputTokens: part.inputTokens, outputTokens: part.outputTokens,

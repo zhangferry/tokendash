@@ -27,6 +27,7 @@ struct DailyEntry: Codable {
 }
 
 struct ModelBreakdown: Codable {
+    var totalTokens: Int? = nil
     let modelName: String
     let inputTokens: Int
     let outputTokens: Int

@@ -165,6 +165,7 @@ function filterProjectDaily(projects: Record<string, DailyEntry[]>, project: str
           m.totalCost += e.totalCost;
           if (e.costAvailable === false) m.costAvailable = false;
           m.estimatedTokens += e.estimatedTokens ?? 0;
+          const tokenMode = modelTokenMode(e);
           for (const b of e.modelBreakdowns) {
             const existing = m.modelBreakdowns.find(x => x.modelName === b.modelName);
             if (existing) {
@@ -174,10 +175,10 @@ function filterProjectDaily(projects: Record<string, DailyEntry[]>, project: str
               existing.cacheReadTokens += b.cacheReadTokens;
               existing.cost += b.cost;
               if (b.costAvailable === false) existing.costAvailable = false;
-              if (existing.totalTokens !== undefined) existing.totalTokens += b.totalTokens ?? 0;
+              existing.totalTokens = (existing.totalTokens ?? modelBreakdownTokens(existing, tokenMode)) + modelBreakdownTokens(b, tokenMode);
               existing.estimatedTokens += b.estimatedTokens ?? 0;
             } else {
-              m.modelBreakdowns.push({ ...b });
+              m.modelBreakdowns.push({ ...b, totalTokens: modelBreakdownTokens(b, tokenMode) });
             }
           }
         }

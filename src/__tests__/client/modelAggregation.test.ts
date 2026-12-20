@@ -103,4 +103,10 @@ describe('modelBreakdownTokens', () => {
     expect(modelBreakdownTokens(noCache, 'inputOutput')).toBe(1_200);
     expect(modelBreakdownTokens(noCache, 'withReadCache')).toBe(1_200);
   });
+
+  it('prefers the breakdown total when the parser provides it', () => {
+    const withTotal = { ...breakdown, totalTokens: 2_000 };
+    expect(modelBreakdownTokens(withTotal, 'inputOutput')).toBe(2_000);
+    expect(modelBreakdownTokens(withTotal, 'withAllCache')).toBe(2_000);
+  });
 });

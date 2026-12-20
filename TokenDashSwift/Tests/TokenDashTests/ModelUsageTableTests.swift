@@ -90,4 +90,16 @@ final class ModelUsageTableTests: XCTestCase {
         XCTAssertFalse(table.visible.contains(where: \.isOther))
         XCTAssertEqual(table.share(rows[0]), 0.4)
     }
+
+    func testAggregationUsesBreakdownTotalWhenPresent() {
+        let breakdown = ModelBreakdown(totalTokens: 1_000, modelName: "local",
+                                       inputTokens: 400, outputTokens: 100,
+                                       cacheCreationTokens: 0, cacheReadTokens: 500, cost: 0)
+        let entry = DailyEntry(date: "today", inputTokens: 400, outputTokens: 100,
+                               cacheCreationTokens: 0, cacheReadTokens: 500, totalTokens: 1_000, totalCost: 0,
+                               modelsUsed: ["local"], modelBreakdowns: [breakdown])
+        let rows = ModelRow.aggregate([entry], complete: true)
+        XCTAssertEqual(rows.map(\.name), ["local"])
+        XCTAssertEqual(rows.first?.tokens, 1_000)
+    }
 }

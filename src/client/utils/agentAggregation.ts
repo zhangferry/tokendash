@@ -11,7 +11,8 @@ export function mergeProjects(responses: ProjectsResponse[]): ProjectsResponse {
     const name = projectName(path);
     projects[name] = mergeDailyResponses([{ daily: projects[name] ?? [] }, { daily: days }]).daily;
   }
-  return { projects, ...mergeDiagnostics(responses) };
+  const sshHosts = [...new Set(responses.flatMap(response => response.sshHosts ?? []))];
+  return { projects, ...(sshHosts.length ? { sshHosts } : {}), ...mergeDiagnostics(responses) };
 }
 
 /** Read failures stay distinct from coverage notes so clients never report a readable source as unavailable. */

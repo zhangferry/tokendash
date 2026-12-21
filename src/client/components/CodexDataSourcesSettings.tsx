@@ -4,6 +4,7 @@ import { useCurrency } from '../hooks/useCurrency.js';
 import { useI18n } from '../i18n/I18nProvider.js';
 import type { I18n } from '../i18n/index.js';
 import type { AppSettingsResponse, CodexDataPathStatus } from '../../shared/types.js';
+import { SshDevicesSettings } from './SshDevicesSettings.js';
 
 interface CodexDataSourcesSettingsProps {
   open: boolean;
@@ -24,7 +25,7 @@ function sourceLabel(t: I18n['t'], kind: CodexDataPathStatus['kind']): string {
   return t('codexSources.custom');
 }
 
-/** Modal for configuring extra Codex-compatible data sources. */
+/** Shared dashboard settings for billing, local paths and remote usage. */
 export function CodexDataSourcesSettings({ open, onClose, onSaved }: CodexDataSourcesSettingsProps) {
   const { currency, setCurrency, exchangeRate, setExchangeRate } = useCurrency();
   const { t } = useI18n();
@@ -35,6 +36,11 @@ export function CodexDataSourcesSettings({ open, onClose, onSaved }: CodexDataSo
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [section, setSection] = useState<'general' | 'ssh'>('general');
+
+  useEffect(() => {
+    if (open) setSection(window.location.hash === '#ssh-devices' ? 'ssh' : 'general');
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -75,14 +81,9 @@ export function CodexDataSourcesSettings({ open, onClose, onSaved }: CodexDataSo
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-stone-950/30 px-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={t('nav.settings')}>
-      <div className="w-full max-w-2xl rounded-2xl bg-white shadow-[0_24px_80px_rgba(28,25,23,0.22)] border border-stone-200/70">
-        <div className="flex items-start justify-between gap-4 border-b border-stone-100 px-6 py-5">
-          <div>
-            <h2 className="text-lg font-extrabold tracking-tight text-stone-900">{t('nav.settings')}</h2>
-            <p className="mt-1 text-[13px] font-medium leading-relaxed text-stone-500">
-              {t('codexSources.intro')}
-            </p>
-          </div>
+      <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col rounded-2xl bg-white shadow-[0_24px_80px_rgba(28,25,23,0.22)] border border-stone-200/70">
+        <div className="flex items-center justify-between gap-4 px-5 pt-4 sm:px-6">
+          <h2 className="text-lg font-extrabold tracking-tight text-stone-900">{t('nav.settings')}</h2>
           <button
             type="button"
             onClick={onClose}
@@ -92,12 +93,27 @@ export function CodexDataSourcesSettings({ open, onClose, onSaved }: CodexDataSo
             <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18 18 6M6 6l12 12" /></svg>
           </button>
         </div>
-
-        <div className="px-6 py-5">
-          {loading ? (
+        <div className="flex gap-6 border-b border-stone-200 px-5 sm:px-6">
+          {(['general', 'ssh'] as const).map(key => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={section === key}
+              onClick={() => setSection(key)}
+              className="-mb-px border-b-2 border-transparent py-3 text-[13px] font-semibold text-stone-500 hover:text-stone-800 aria-pressed:border-indigo-600 aria-pressed:text-indigo-600"
+            >
+              {t(key === 'general' ? 'codexSources.general' : 'ssh.devices')}
+            </button>
+          ))}
+        </div>
+        <div key={section} className="min-h-0 overflow-y-auto px-5 py-5 sm:px-6">
+          {section === 'ssh' ? (
+            <SshDevicesSettings onSaved={onSaved} />
+          ) : loading ? (
             <div className="flex h-48 items-center justify-center text-[13px] font-medium text-stone-400">{t('codexSources.loading')}</div>
           ) : (
             <div className="space-y-5">
+              <p className="text-[13px] font-medium leading-relaxed text-stone-500">{t('codexSources.intro')}</p>
               <div className="rounded-xl border border-stone-200 p-3 space-y-2">
                 <label className="flex justify-between text-sm">{t('codexSources.displayCurrency')}
                   <select aria-label={t('codexSources.displayCurrency')} value={currency} onChange={event => setCurrency(event.target.value as 'USD' | 'CNY')}>
@@ -155,11 +171,11 @@ export function CodexDataSourcesSettings({ open, onClose, onSaved }: CodexDataSo
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-t border-stone-100 px-6 py-4">
+        {section === 'general' && <div className="flex items-center justify-between gap-3 border-t border-stone-100 px-5 py-4 sm:px-6">
           <div className="text-[11px] font-medium text-stone-400">
             {draftPaths.length === 0 ? t('codexSources.noCustomPaths') : t(draftPaths.length === 1 ? 'codexSources.customPathsDraftOne' : 'codexSources.customPathsDraft', { count: draftPaths.length })}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button type="button" onClick={onClose} className="rounded-lg px-3 py-2 text-[12px] font-bold text-stone-500 hover:bg-stone-100">{t('common.cancel')}</button>
             <button
               type="button"
@@ -170,7 +186,7 @@ export function CodexDataSourcesSettings({ open, onClose, onSaved }: CodexDataSo
               {saving ? t('common.saving') : t('codexSources.savePaths')}
             </button>
           </div>
-        </div>
+        </div>}
       </div>
     </div>
   );

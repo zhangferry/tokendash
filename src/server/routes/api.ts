@@ -14,6 +14,7 @@ import { cache } from '../cache.js';
 import { getCodexDataPathStatuses, getCustomCodexDataPaths, getEnvironmentCodexDataPaths, getOfficialCodexDataPaths } from '../codexDataSources.js';
 import { updateCodexCustomDataPaths, readAppSettings, writeAppSettings } from '../appSettings.js';
 import { validateAppSettings } from '../../shared/schemas.js';
+import { sshDeviceRoutes } from './sshDevices.js';
 
 async function getQuota(_req: Request, res: Response): Promise<void> {
   // Fresh data only — quotaService handles cache, stale retention, and per-provider
@@ -160,6 +161,7 @@ export function registerApiRoutes(router: Router, appInfo: AppInfo): void {
   router.get('/agents', getAgents);
   router.get('/pricing', (_req, res) => res.json({ prices: getPriceCatalog() }));
   router.get('/settings', getSettings);
+  router.use('/settings/ssh-devices', sshDeviceRoutes());
   router.put('/settings/codex-data-paths', updateCodexDataPaths);
   router.get('/daily', getDaily);
   router.get('/monthly', getMonthly);

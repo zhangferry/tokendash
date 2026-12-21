@@ -1,8 +1,10 @@
 import SwiftUI
 
 /// Web dashboard URL, tagged with the app language so the page follows it.
-func dashboardURL(port: Int) -> URL? {
-    URL(string: "http://127.0.0.1:\(port)?lang=\(SettingsStore.shared.language.resolved.webTag)")
+func dashboardURL(port: Int, fragment: String? = nil) -> URL? {
+    var components = URLComponents(string: "http://127.0.0.1:\(port)/?lang=\(SettingsStore.shared.language.resolved.webTag)")
+    components?.fragment = fragment
+    return components?.url
 }
 
 struct ActionButtons: View {

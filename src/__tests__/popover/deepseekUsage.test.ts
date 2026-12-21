@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { derivePopoverData, loadPopoverUsage } from '../../popover/usePopoverData.js';
+import { derivePopoverData, loadPopoverUsage, refreshedBuckets } from '../../popover/usePopoverData.js';
 import type { DailyResponse } from '../../shared/types.js';
 
 const now = new Date(2026, 10, 5, 12);
@@ -10,6 +10,24 @@ function daily(costAvailable?: boolean): DailyResponse {
 function reply(body: unknown, ok = true) { return { ok, status: ok ? 200 : 502, statusText: 'Bad Gateway', json: async () => body }; }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe('popover chart refresh', () => {
+  const previous = [{ start: now, minutes: 5, tokens: 38, isPeak: true }];
+
+  it('clears the chart when pausing the only device with usage', () => {
+    const empty = derivePopoverData([], [], now);
+    expect(refreshedBuckets(previous, empty, false)).toBe(empty.buckets);
+  });
+
+  it('keeps same-day usage during warm-up or partial failure only', () => {
+    const warmup = derivePopoverData([daily()], [], now);
+    expect(refreshedBuckets(previous, warmup, false)).toBe(previous);
+    const partial = derivePopoverData([], [], now, true);
+    expect(refreshedBuckets(previous, partial, true)).toBe(previous);
+    const tomorrow = derivePopoverData([], [], new Date(2026, 10, 6, 12), true);
+    expect(refreshedBuckets(previous, tomorrow, true)).toBe(tomorrow.buckets);
+  });
+});
 
 describe('popover DeepSeek usage', () => {
   it('includes every token bucket and carries unknown pricing through summary, model and trend', () => {

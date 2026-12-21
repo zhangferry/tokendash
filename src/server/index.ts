@@ -1,4 +1,5 @@
 import { startPriceRefresh } from './priceRefresh.js';
+import { startSshSync } from './sshSync.js';
 import express from 'express';
 import type { Express } from 'express';
 import { existsSync, readFileSync } from 'node:fs';
@@ -96,10 +97,8 @@ async function ensureUsageSupportAvailable(): Promise<boolean> {
   try {
     const agents = detectAvailableAgents();
     if (!hasUsageDataSource(agents)) {
-      console.error('Error: No AI coding assistant data found.');
-      console.error('\nDetails: Could not find Claude Code, Codex, OpenClaw, OpenCode, Pi, DeepSeek Harness, or Antigravity usage data.');
-      console.error('Please install at least one supported AI coding assistant.');
-      return false;
+      console.log('No local usage found. Open Settings to add an SSH device or a Codex data path.');
+      return true;
     }
     if (agents.claude) console.log('  ✓ Claude Code detected');
     if (agents.codex) console.log('  ✓ Codex detected');
@@ -122,7 +121,7 @@ function resolvePort(value?: number): number {
 
 function listen(app: Express, port: number): Promise<Server> {
   return new Promise((resolve, reject) => {
-    const server = app.listen(port);
+    const server = app.listen(port, '127.0.0.1');
 
     const handleListening = () => {
       cleanup();
@@ -308,6 +307,7 @@ async function main() {
   });
 
   server.once('close', startPriceRefresh());
+  server.once('close', startSshSync());
   if (usedFallback) {
     console.warn(`tokendash detected that port ${preferredPort} is already in use, switched to http://127.0.0.1:${port}`);
   }

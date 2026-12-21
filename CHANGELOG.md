@@ -1,5 +1,11 @@
 # Changelog
 
+### v1.14.0
+- **Cross-device usage over SSH** — add an SSH host in Settings to include Codex and Claude Code usage from another computer. Compare tokens and costs by device over the selected period. Pause, resume, sync or remove a device at any time.
+- **Automatic syncing** — enabled devices refresh every five minutes while TokenDash is running. If a connection fails, the dashboard keeps the last successful snapshot. Matching usage records are counted once across devices.
+- **Local control** — TokenDash uses your existing OpenSSH configuration and requires Python 3 on the remote computer. Conversations and credentials stay on their original devices. Session details remain local.
+- **More accurate model totals** — Pi model breakdowns now carry the recorded or estimated token total through to the dashboard and macOS menu bar. Combining projects preserves every model and applies each project's cache accounting once. Thanks to @ReachForStar for [#46](https://github.com/zhangferry/tokendash/pull/46).
+
 ### v1.13.0
 - **Redesigned macOS menu bar** — day and night landscapes frame today's usage and the last refresh time. Activity starts at local midnight in the daily view. The 3-hour and 15-minute views show clock times.
 - **Model mix and history** — hover over the ring chart for model details, switch between tokens and cost, and compare 30 days of bars with a 20-week heatmap.

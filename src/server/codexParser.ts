@@ -1,4 +1,4 @@
-import { pricingVersion } from './pricingVersion.js';
+import { activeSnapshots, usageVersion } from './sshStore.js';
 import { readFileSync, readdirSync, statSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -281,7 +281,10 @@ export function parseCodexSession(filepath: string): ParsedSession | null {
   } catch {
     return null;
   }
+  return parseCodexContent(content, filepath);
+}
 
+export function parseCodexContent(content: string, filepath: string): ParsedSession | null {
   const lines = content.split('\n');
   let sessionId = '';
   let cwd = '';
@@ -383,7 +386,8 @@ export function parseCodexSession(filepath: string): ParsedSession | null {
 
 /** Parse all Codex sessions. */
 export function parseAllSessions(): ParsedSession[] {
-  return loadIndexedSessions().sessions;
+  // The session inspector requires a local transcript. SSH only supplies usage.
+  return loadIndexedSessions(false).sessions;
 }
 
 function fallbackEventKey(ev: ParsedTokenEvent): string {
@@ -399,43 +403,54 @@ function fallbackEventKey(ev: ParsedTokenEvent): string {
 }
 
 /** Merge rollout files that contain overlapping snapshots of the same session. */
-export function deduplicateParsedSessions(sessions: ParsedSession[]): ParsedSession[] {
-  const merged = new Map<string, { session: ParsedSession; seenEvents: Set<string> }>();
+export function deduplicateParsedSessions(
+  sessions: ParsedSession[],
+  seenBySession = new Map<string, Set<string>>(),
+): ParsedSession[] {
+  const merged = new Map<string, ParsedSession>();
 
   for (const session of sessions) {
-    let target = merged.get(session.id);
-    if (!target) {
-      target = {
-        session: { ...session, tokenEvents: [] },
-        seenEvents: new Set(),
-      };
-      merged.set(session.id, target);
-    }
+    const seen = seenBySession.get(session.id) ?? new Set<string>();
+    seenBySession.set(session.id, seen);
+    const target = merged.get(session.id) ?? { ...session, tokenEvents: [] };
+    merged.set(session.id, target);
 
     for (const event of session.tokenEvents) {
       const key = event.usageSnapshotKey || fallbackEventKey(event);
-      if (target.seenEvents.has(key)) continue;
-      target.seenEvents.add(key);
-      target.session.tokenEvents.push(event);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      target.tokenEvents.push(event);
     }
   }
 
-  return [...merged.values()].map(({ session }) => ({
+  return [...merged.values()].map(session => ({
     ...session,
     tokenEvents: session.tokenEvents.sort((a, b) => a.timestamp.localeCompare(b.timestamp)),
   }));
 }
 
-function loadIndexedSessions(): { sessions: ParsedSession[]; signature: string } {
+function loadIndexedSessions(includeRemote = true): { sessions: ParsedSession[]; signature: string } {
   const result = buildUsageFileIndex<ParsedSession | null, { path: string }>({
     cacheName: 'codex-sessions',
     parserVersion: CODEX_INDEX_VERSION,
     files: scanCodexSessions().map(path => ({ path })),
     parseFile: file => parseCodexSession(file.path),
   });
+  const seen = new Map<string, Set<string>>();
+  const local = result.values.filter((session): session is ParsedSession => session !== null);
+  const sessions = deduplicateParsedSessions(local, seen);
+  if (includeRemote) {
+    // Share snapshot identities, but keep the source project for new turns
+    // when a copied session continues on a second device.
+    for (const snapshot of activeSnapshots()) {
+      for (const session of deduplicateParsedSessions(snapshot.codex, seen)) {
+        if (session.tokenEvents.length) sessions.push(session);
+      }
+    }
+  }
   return {
-    sessions: deduplicateParsedSessions(result.values.filter((session): session is ParsedSession => session !== null)),
-    signature: pricingVersion() + ":" + result.signature,
+    sessions,
+    signature: usageVersion('codex') + ':' + result.signature,
   };
 }
 

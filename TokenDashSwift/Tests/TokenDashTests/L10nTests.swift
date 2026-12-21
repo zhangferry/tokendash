@@ -27,6 +27,16 @@ final class L10nTests: XCTestCase {
         XCTAssertEqual(AppLanguage.english.localeIdentifier, "en_US")
     }
 
+    func testDashboardSettingsLinkPreservesPortAndLanguage() throws {
+        let dashboard = try XCTUnwrap(dashboardURL(port: 3459))
+        let devices = try XCTUnwrap(dashboardURL(port: 3459, fragment: "ssh-devices"))
+        XCTAssertNil(dashboard.fragment)
+        XCTAssertEqual(devices.host, "127.0.0.1")
+        XCTAssertEqual(devices.port, 3459)
+        XCTAssertEqual(devices.query, "lang=\(SettingsStore.shared.language.resolved.webTag)")
+        XCTAssertEqual(devices.fragment, "ssh-devices")
+    }
+
     func testFormatCostConvertsToCNY() {
         XCTAssertEqual(formatCost(12.34, currency: .usd, rate: 6), "$12.3")
         XCTAssertEqual(formatCost(12.34, currency: .cny, rate: 6), "¥74.0")

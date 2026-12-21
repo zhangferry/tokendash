@@ -1,4 +1,5 @@
-import { pricingVersion } from '../pricingVersion.js';
+import { readSnapshot, usageVersion } from '../sshStore.js';
+import { readAppSettings } from '../appSettings.js';
 import { type Request, type Response } from 'express';
 import { cache } from '../cache.js';
 import { validateProjects } from '../../shared/schemas.js';
@@ -13,7 +14,7 @@ import { getProjectsResponse as getAntigravityProjectsResponse } from '../antigr
 export async function getProjects(req: Request, res: Response): Promise<void> {
   const agent = req.query.agent as string || 'claude';
   const force = req.query.refresh === '1' || req.query.refresh === 'true';
-  const cacheKey = `${pricingVersion()}:projects:${agent}`;
+  const cacheKey = `${usageVersion(agent)}:projects:${agent}`;
   try {
     if (!force) {
       const cached = cache.get(cacheKey);
@@ -45,8 +46,12 @@ export async function getProjects(req: Request, res: Response): Promise<void> {
 }
 
 async function fetchProjectsData(agent: string, force = false) {
-  if (agent === 'codex') {
-    return getCodexProjectsResponse();
+  if (agent === 'codex' || agent === 'claude') {
+    const data = agent === 'codex' ? await getCodexProjectsResponse() : validateProjects(getClaudeProjectsResponse());
+    const sshHosts = (readAppSettings().sshDevices ?? [])
+      .filter(device => device.enabled && readSnapshot(device.host)?.[agent].length)
+      .map(device => device.host);
+    return sshHosts.length ? { ...data, sshHosts } : data;
   } else if (agent === 'openclaw') {
     return validateProjects(getOpenClawProjectsResponse());
   } else if (agent === 'opencode') {

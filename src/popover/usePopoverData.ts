@@ -38,6 +38,15 @@ interface Derived {
   buckets: TimeBucket[];
 }
 
+/** A clean zero after a device is paused must clear the previous chart. */
+export function refreshedBuckets(previous: TimeBucket[], { buckets, summary }: Derived, incomplete: boolean): TimeBucket[] {
+  if (!incomplete && !summary?.tokens) return buckets;
+  const last = previous.at(-1);
+  const next = buckets.at(-1);
+  if (!last || !next || last.minutes !== next.minutes || todayString(last.start) !== todayString(next.start)) return buckets;
+  return buckets.every(bucket => bucket.tokens === 0) && previous.some(bucket => bucket.tokens > 0) ? previous : buckets;
+}
+
 export function derivePopoverData(runs: DailyResponse[], blocks: BlocksResponse[], now: Date, incomplete = false): Derived {
   const today = todayString(now);
   let tokens = 0;
@@ -198,8 +207,9 @@ export function usePopoverData(settings: DesktopSettings, range: HourlyRange, vi
     inFlightRef.current = true;
     setRefreshing(true);
     try {
-      const agents = agentsRef.current.length > 0 ? agentsRef.current : await getAgents();
-      if (agents.length > 0) agentsRef.current = agents;
+      // The dashboard can add or pause a remote-only source while the tray stays open.
+      const agents = await getAgents();
+      agentsRef.current = agents;
       const sources = agents.length > 0 ? agents : ['claude'];
 
       const { daily, blocks, sourceErrors } = await loadPopoverUsage(sources, forceRefresh);
@@ -208,17 +218,10 @@ export function usePopoverData(settings: DesktopSettings, range: HourlyRange, vi
         ? t('popover.warning.partialData', { agents: [...new Set(sourceErrors.map(error => error.agent))].join(', ') })
         : null);
 
-      // Stale-while-revalidate: a warm-up response without today's data must not
-      // blank the chart the user is looking at.
       setSummary(derived.summary);
       setModels(derived.models);
       setTrend(derived.trend);
-      setBuckets((previous) => {
-        const sameGranularity = previous[0]?.minutes === derived.buckets[0]?.minutes;
-        const derivedEmpty = derived.buckets.every((bucket) => bucket.tokens === 0);
-        const previousHasTokens = previous.some((bucket) => bucket.tokens > 0);
-        return derivedEmpty && sameGranularity && previousHasTokens ? previous : derived.buckets;
-      });
+      setBuckets(previous => refreshedBuckets(previous, derived, sourceErrors.length > 0));
       setError(null);
       if (record) lastUpdateRef.current = Date.now();
     } catch (failure) {

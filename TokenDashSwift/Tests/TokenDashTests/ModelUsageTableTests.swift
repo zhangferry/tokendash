@@ -92,14 +92,15 @@ final class ModelUsageTableTests: XCTestCase {
     }
 
     func testAggregationUsesBreakdownTotalWhenPresent() {
-        let breakdown = ModelBreakdown(totalTokens: 1_000, modelName: "local",
+        // The provider already counts cached tokens in its input total.
+        let breakdown = ModelBreakdown(totalTokens: 500, modelName: "local",
                                        inputTokens: 400, outputTokens: 100,
-                                       cacheCreationTokens: 0, cacheReadTokens: 500, cost: 0)
+                                       cacheCreationTokens: 0, cacheReadTokens: 300, cost: 0)
         let entry = DailyEntry(date: "today", inputTokens: 400, outputTokens: 100,
-                               cacheCreationTokens: 0, cacheReadTokens: 500, totalTokens: 1_000, totalCost: 0,
+                               cacheCreationTokens: 0, cacheReadTokens: 300, totalTokens: 500, totalCost: 0,
                                modelsUsed: ["local"], modelBreakdowns: [breakdown])
         let rows = ModelRow.aggregate([entry], complete: true)
         XCTAssertEqual(rows.map(\.name), ["local"])
-        XCTAssertEqual(rows.first?.tokens, 1_000)
+        XCTAssertEqual(rows.first?.tokens, 500)
     }
 }

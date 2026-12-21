@@ -1,5 +1,5 @@
 import { projectName } from '../../shared/projectNames.js';
-import type { DailyResponse, MonthlyResponse, SessionResponse, ProjectsResponse, BlocksResponse, AnalyticsResponse, AppSettingsResponse, SessionAnalyticsResponse, SessionDetail } from '../../shared/types.js';
+import type { DailyResponse, MonthlyResponse, SessionResponse, ProjectsResponse, BlocksResponse, AnalyticsResponse, AppSettingsResponse, SessionAnalyticsResponse, SessionDetail, SshDeviceStatus } from '../../shared/types.js';
 import { mergeDailyResponses, mergeAnalytics, mergeProjects } from '../utils/agentAggregation.js';
 
 const BASE = '/api';
@@ -25,6 +25,24 @@ export async function fetchSettings(): Promise<AppSettingsResponse> {
     throw new Error(`Failed to fetch settings: ${res.status} ${res.statusText}`);
   }
   return res.json();
+}
+
+export type SshDeviceAction =
+  | { type: 'add' | 'sync' | 'remove'; host: string }
+  | { type: 'toggle'; host: string; enabled: boolean };
+
+/** Each mutation returns the full list so the last sync and usage stay consistent. */
+export async function requestSshDevices(action?: SshDeviceAction): Promise<SshDeviceStatus[]> {
+  const url = `${BASE}/settings/ssh-devices${action?.type === 'sync' ? '/sync' : ''}`;
+  const methods = { add: 'POST', sync: 'POST', remove: 'DELETE', toggle: 'PUT' };
+  const response = await fetch(url, action && {
+    method: methods[action.type],
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ host: action.host, enabled: action.type === 'toggle' ? action.enabled : undefined }),
+  });
+  const data = await response.json();
+  if (!response.ok || !Array.isArray(data.devices)) throw new Error(data.error || 'unavailable');
+  return data.devices;
 }
 
 /** Persist the shared desktop language (system | en | zh-CN) for the macOS / Tauri builds. */

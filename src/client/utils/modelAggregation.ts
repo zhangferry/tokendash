@@ -20,20 +20,23 @@ export function modelBreakdownTokens(breakdown: DailyEntry['modelBreakdowns'][nu
   return base;
 }
 
-/** 合并多项目同一天的条目；明细 totalTokens 在累加前定型，避免 fallback 把已累加的分量再算一次。 */
+/** Resolve each project's cache accounting before adding its model totals. */
 export function mergeProjectEntries(entries: DailyEntry[]): DailyEntry[] {
   const merged: Record<string, DailyEntry> = {};
   for (const entry of entries) {
+    const mode = modelTokenMode(entry);
+    const copyBreakdown = (breakdown: DailyEntry['modelBreakdowns'][number]) => ({
+      ...breakdown,
+      totalTokens: modelBreakdownTokens(breakdown, mode),
+      estimatedTokens: breakdown.estimatedTokens ?? 0,
+    });
     const existing = merged[entry.date];
     if (!existing) {
-      const mode = modelTokenMode(entry);
       merged[entry.date] = {
         ...entry,
+        estimatedTokens: entry.estimatedTokens ?? 0,
         modelsUsed: [...entry.modelsUsed],
-        modelBreakdowns: entry.modelBreakdowns.map((breakdown) => ({
-          ...breakdown,
-          totalTokens: modelBreakdownTokens(breakdown, mode),
-        })),
+        modelBreakdowns: entry.modelBreakdowns.map(copyBreakdown),
       };
       continue;
     }
@@ -44,23 +47,22 @@ export function mergeProjectEntries(entries: DailyEntry[]): DailyEntry[] {
     existing.totalTokens += entry.totalTokens;
     existing.totalCost += entry.totalCost;
     if (entry.costAvailable === false) existing.costAvailable = false;
-    existing.estimatedTokens += entry.estimatedTokens;
-    const mode = modelTokenMode(entry);
+    existing.estimatedTokens += entry.estimatedTokens ?? 0;
+    existing.modelsUsed = [...new Set([...existing.modelsUsed, ...entry.modelsUsed])];
     for (const breakdown of entry.modelBreakdowns) {
       const target = existing.modelBreakdowns.find((item) => item.modelName === breakdown.modelName);
       if (!target) {
-        existing.modelBreakdowns.push({ ...breakdown, totalTokens: modelBreakdownTokens(breakdown, mode) });
+        existing.modelBreakdowns.push(copyBreakdown(breakdown));
         continue;
       }
-      const targetTokens = target.totalTokens ?? modelBreakdownTokens({ ...target }, mode);
+      target.totalTokens = (target.totalTokens ?? 0) + modelBreakdownTokens(breakdown, mode);
       target.inputTokens += breakdown.inputTokens;
       target.outputTokens += breakdown.outputTokens;
       target.cacheCreationTokens += breakdown.cacheCreationTokens;
       target.cacheReadTokens += breakdown.cacheReadTokens;
       target.cost += breakdown.cost;
       if (breakdown.costAvailable === false) target.costAvailable = false;
-      target.totalTokens = targetTokens + modelBreakdownTokens(breakdown, mode);
-      target.estimatedTokens += breakdown.estimatedTokens;
+      target.estimatedTokens += breakdown.estimatedTokens ?? 0;
     }
   }
   return Object.values(merged).sort((a, b) => a.date.localeCompare(b.date));

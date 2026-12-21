@@ -17,6 +17,7 @@ import { cacheHitRate as calculateCacheHitRate } from '../utils/cacheCalculation
 import { mergeProjectEntries, modelTokenMode, modelBreakdownTokens } from '../utils/modelAggregation.js';
 
 import { getPricing, PRICING_SOURCE } from '../../shared/modelPricing.js';
+import { sshProjectPrefix } from '../../shared/projectNames.js';
 import { shortModelName } from '../utils/modelNames.js';
 import { AnalyticsSection } from './AnalyticsSection.js';
 import { CodexDataSourcesSettings } from './CodexDataSourcesSettings.js';
@@ -168,7 +169,14 @@ export function Dashboard() {
   const [timeRange, setTimeRange] = useLocalStorageState<TimeRangeKey>('dashboard_timeRange', '30d');
   const [project, setProject] = useLocalStorageState('dashboard_project', '');
   const [showPricing, setShowPricing] = useState(false);
-  const [showDataSourceSettings, setShowDataSourceSettings] = useState(false);
+  const [showDataSourceSettings, setShowDataSourceSettings] = useState(() => window.location.hash === '#ssh-devices');
+  useEffect(() => {
+    const openDevices = () => {
+      if (window.location.hash === '#ssh-devices') setShowDataSourceSettings(true);
+    };
+    window.addEventListener('hashchange', openDevices);
+    return () => window.removeEventListener('hashchange', openDevices);
+  }, []);
   const [agentMenuOpen, setAgentMenuOpen] = useState(false);
   const [agentMenuFocus, setAgentMenuFocus] = useState(0);
   const [sessionRefreshVersion, setSessionRefreshVersion] = useState(0);
@@ -254,6 +262,13 @@ export function Dashboard() {
   const dataKey = isTokens ? 'tokens' : 'cost';
 
   const projectList = useMemo(() => Object.keys(projectsData.data?.projects || {}).sort(), [projectsData.data]);
+
+  // Pausing or removing a device can invalidate a saved project filter.
+  useEffect(() => {
+    if (project && projectsData.data && !projectsData.data.sourceErrors?.length && !projectList.includes(project)) {
+      setProject('');
+    }
+  }, [project, projectsData.data, projectList, setProject]);
 
   // Filtered daily data: dailyData is canonical for all-project totals.
   // projectsData can be stale independently because the daemon caches each route
@@ -442,6 +457,21 @@ export function Dashboard() {
       .sort((a, b) => b.tokens - a.tokens);
   }, [projectsData.data, timeRange, locale]);
 
+  // Project totals already reflect the selected period and cross-device
+  // deduplication. Settings shows each host's independent lifetime count.
+  const deviceUsage = useMemo(() => {
+    const hosts = projectsData.data?.sshHosts;
+    if (!hosts?.length || project) return [];
+    const usage = new Map(['', ...hosts].map(host => [host, { host, tokens: 0, cost: 0 }]));
+    for (const row of projectPieData) {
+      const host = hosts.find(name => row.full.startsWith(sshProjectPrefix(name))) ?? '';
+      const device = usage.get(host)!;
+      device.tokens += row.tokens;
+      device.cost += row.cost;
+    }
+    return Array.from(usage.values());
+  }, [projectsData.data, projectPieData, project]);
+
   // Cache trend data
   const cacheTrendData = useMemo(() => filteredDaily.map(d => ({
     date: formatDate(d.date, locale),
@@ -607,7 +637,12 @@ export function Dashboard() {
     <>
     <CodexDataSourcesSettings
       open={showDataSourceSettings}
-      onClose={() => setShowDataSourceSettings(false)}
+      onClose={() => {
+        setShowDataSourceSettings(false);
+        if (window.location.hash === '#ssh-devices') {
+          history.replaceState(null, '', location.pathname + location.search);
+        }
+      }}
       onSaved={handleSettingsSaved}
     />
     </>
@@ -782,6 +817,21 @@ export function Dashboard() {
               <FilterTab options={[{ key: 'en', label: 'English' }, { key: 'zh-CN', label: '简体中文' }]} value={language} onChange={v => setLanguage(v as 'en' | 'zh-CN')} />
             </div>
           </div>
+          {metric === 'sessions' && projectsData.data?.sshHosts?.length ? (
+            <p className="text-xs text-stone-500">{t('ssh.sessionsLocal')}</p>
+          ) : deviceUsage.length > 0 && (
+            <section aria-label={t('ssh.byDevice')} className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-stone-500">
+              <a href="#ssh-devices" className="font-semibold text-indigo-600 hover:underline">{t('ssh.byDevice')}</a>
+              {deviceUsage.map(device => (
+                <span key={device.host} className="break-all">
+                  {device.host || t('ssh.local')}{' '}
+                  <strong className="whitespace-nowrap font-semibold tabular-nums text-stone-800">
+                    {isTokens ? t('ssh.tokens', { count: device.tokens.toLocaleString(locale) }) : formatDisplayedCost(device.cost)}
+                  </strong>
+                </span>
+              ))}
+            </section>
+          )}
         </div>
       </div>
 

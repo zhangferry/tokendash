@@ -69,6 +69,7 @@ export interface SessionResponse extends SourceDiagnostics {
 
 export interface ProjectsResponse extends SourceDiagnostics {
   projects: Record<string, DailyEntry[]>;
+  sshHosts?: string[];
 }
 
 export interface BlockEntry extends CostAvailability {
@@ -149,6 +150,15 @@ export interface CodexSettingsResponse {
   environmentDataPaths: string[];
   customDataPaths: string[];
   resolvedDataPaths: CodexDataPathStatus[];
+}
+
+export interface SshDeviceStatus {
+  host: string;
+  enabled: boolean;
+  lastSync: string | null;
+  agents: string[];
+  tokens: number;
+  error?: string;
 }
 
 export interface AppSettingsResponse {

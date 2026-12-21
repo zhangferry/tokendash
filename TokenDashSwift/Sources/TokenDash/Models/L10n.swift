@@ -64,7 +64,7 @@ enum L10n {
         // Main menu
         case quitTokenDash, editMenu, cut, copyAction, paste, selectAll
         // Settings
-        case general, dataSources, codingPlans, notifications, aboutUpdates, backgroundRefresh, codexDataPaths,
+        case general, dataSources, codingPlans, notifications, aboutUpdates, backgroundRefresh, codexDataPaths, sshDevices,
              apiCredentials, apiCredentialsConnected, lowQuotaAlerts, alertThreshold, version, autoUpdateChecks,
              githubRepository, configure, manage, on, off, remove
         // Codex data sources sheet
@@ -136,6 +136,7 @@ enum L10n {
         // Settings
         .remove: "Remove", .general: "General", .dataSources: "Data Sources", .codingPlans: "Coding Plans", .notifications: "Notifications",
         .aboutUpdates: "About & Updates", .backgroundRefresh: "Auto Refresh", .codexDataPaths: "Codex Data Paths",
+        .sshDevices: "SSH Devices",
         .apiCredentials: "API Credentials", .apiCredentialsConnected: "API Credentials · %d Connected",
         .lowQuotaAlerts: "Low Quota Alerts", .alertThreshold: "Alert Threshold", .version: "Version %@",
         .autoUpdateChecks: "Automatic Update Checks", .githubRepository: "GitHub Repository",
@@ -213,6 +214,7 @@ enum L10n {
         // Settings
         .remove: "移除", .general: "通用", .dataSources: "数据源", .codingPlans: "编程套餐", .notifications: "通知",
         .aboutUpdates: "关于与更新", .backgroundRefresh: "后台刷新", .codexDataPaths: "Codex 数据路径",
+        .sshDevices: "SSH 设备",
         .apiCredentials: "API 凭据", .apiCredentialsConnected: "API 凭据 · 已连接 %d 个",
         .lowQuotaAlerts: "额度不足提醒", .alertThreshold: "提醒阈值", .version: "版本 %@",
         .autoUpdateChecks: "自动检查更新", .githubRepository: "GitHub 仓库",

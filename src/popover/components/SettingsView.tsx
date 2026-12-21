@@ -195,7 +195,7 @@ function CredentialSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (
 }
 
 export function SettingsView({ settings, quotas, version, onPatch, onLanguageChange, onClose }: SettingsViewProps) {
-  const { t } = useI18n();
+  const { language, t } = useI18n();
   const [showCredentials, setShowCredentials] = useState(false);
   const connected = quotas.filter((quota) => quota.status.state === 'ok').length;
 
@@ -269,6 +269,20 @@ export function SettingsView({ settings, quotas, version, onPatch, onLanguageCha
               <span className="row-hint">{t('popover.settings.codexPathsHint')}</span>
             </span>
             <button type="button" className="text-btn" onClick={() => void openDashboard()}>
+              {t('popover.settings.configure')}
+            </button>
+          </div>
+          <div className="row">
+            <span className="row-label">
+              {t('ssh.devices')}
+              <span className="row-hint">{t('popover.settings.codexPathsHint')}</span>
+            </span>
+            <button
+              type="button"
+              className="text-btn"
+              aria-label={`${t('popover.settings.configure')} ${t('ssh.devices')}`}
+              onClick={() => void openExternal(`${window.location.origin}/?lang=${language}#ssh-devices`)}
+            >
               {t('popover.settings.configure')}
             </button>
           </div>

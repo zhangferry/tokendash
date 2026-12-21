@@ -448,14 +448,16 @@ import AppKit
             }
             let (computedBuckets, granularityMatched) = computeBuckets(blocks: blockResults, at: snapshotTime)
             let computedProjects = computeProjects(projects: projectResults, today: today)
-            // During daemon warm-up, reuse data only from this same local day.
+            // A successful zero can follow disabling the last device with usage.
+            // Only keep same-day details during warm-up or a partial read.
             let sameDay = state.usageUpdatedAt.map { Calendar.current.isDate($0, inSameDayAs: snapshotTime) } == true
+            let keepDetails = sameDay && (totalTokens > 0 || !status.failedSources.isEmpty)
             let sameGranularity = state.hourlyData.first?.minutes == computedBuckets.first?.minutes
-            let hourly = (sameDay && sameGranularity
+            let hourly = (keepDetails && sameGranularity
                           && computedBuckets.allSatisfy { $0.tokens == 0 }
                           && state.hourlyData.contains { $0.tokens > 0 })
                 ? state.hourlyData : computedBuckets
-            let projectRows = sameDay && computedProjects.isEmpty ? state.projects : computedProjects
+            let projectRows = keepDetails && computedProjects.isEmpty ? state.projects : computedProjects
             let modelRows = computeModels(daily: dailyResults, today: today, complete: status.failedSources.isEmpty)
             let trendPoints = UsageHistory.aggregate(
                 dailyResults, complete: status.failedSources.isEmpty, through: snapshotTime)

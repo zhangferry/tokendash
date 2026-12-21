@@ -66,6 +66,18 @@ To investigate a spike, select a tool and project, then compare **Tokens**, **Co
 - See how input, output, cache writes, and cache reads contribute to usage and estimated savings.
 - Inspect individual sessions, tool calls, and code changes where the tool records them.
 - Choose English or 简体中文 and display costs in USD or CNY. Simplified Chinese defaults to CNY using the exchange rate in **Settings**.
+- [Include Codex and Claude Code usage from other devices](#ssh-devices) and compare their tokens and costs over the selected period.
+
+### SSH Devices
+
+Open **Settings → SSH devices** in the dashboard, or **Settings → Data Sources → SSH Devices** in the desktop app. Enter an existing SSH alias such as `dev-box` or an address such as `me@workstation` and choose **Connect and add**. You can start with an empty local profile.
+
+- The computer running TokenDash needs OpenSSH and a trusted host key. Check that `ssh -o BatchMode=yes -o ClearAllForwardings=yes dev-box python3 --version` succeeds without a prompt. Set custom ports, usernames and keys in `~/.ssh/config`.
+- The remote account needs Python 3 and readable Codex or Claude Code history. TokenDash runs a read-only script over SSH. It checks Codex live and archived sessions under `~/.codex` and Claude Code projects under `~/.claude`. It honors `CODEX_HOME` and `CLAUDE_CONFIG_DIR` when set in the remote SSH environment.
+- With **All Projects** selected, **By device** shows each device's contribution for the current time range and tool. Remote project names start with the host, for example `dev-box · my-project`. Session details, code analytics and plan limits remain local.
+- Each device in Settings shows its own lifetime count. Combined totals count matching Codex snapshots and identified Claude messages once, so mirrored histories can make the combined total smaller than the sum of the individual counts. Anonymous Claude messages are counted separately.
+
+TokenDash checks enabled devices every five minutes while running. **Sync now** refreshes one device. If a sync fails, Settings shows the error and the last successful snapshot stays in the totals. Pausing a device stops automatic checks and excludes its usage. Removing it also deletes its local SSH snapshot. You can save up to eight devices. Each sync allows 60 seconds and up to 32 MiB of usage metadata.
 
 ## Desktop Setup
 
@@ -190,8 +202,9 @@ GPT-6.1 Sol reference rate. See [pricing sources and update instructions](docs/r
 
 ## Privacy
 
-Session files, usage history, and the dashboard API stay on your computer. TokenDash runs without a telemetry service or an external analytics database.
+TokenDash keeps the dashboard API on the local computer. It runs without a telemetry service or an external analytics database.
 
+- **SSH devices** are optional. TokenDash receives usage counters, timestamps, model and project names, identifiers for matching duplicate records, and a file metadata fingerprint. Conversations and authentication files stay on the source device. Hosts and enabled states are saved in `~/.tokendash/settings.json`, and usage snapshots in `~/.tokendash/ssh-usage-v1/`. OpenSSH handles authentication.
 - **Pricing** downloads the same public catalog for every installation. It sends no model names, usage counts, or session logs.
 - **Plan monitoring** contacts the relevant provider for your limits using its authentication method. Your local session history stays on your machine.
 - **macOS updates** use Sparkle to check for new releases.

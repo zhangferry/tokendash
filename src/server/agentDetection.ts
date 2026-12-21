@@ -7,6 +7,7 @@ import { isOpencodeAccessible } from './opencodeParser.js';
 import { isPiAccessible } from './piParser.js';
 import { isDeepseekAccessible } from './deepseekParser.js';
 import { isAntigravityAccessible } from './antigravityParser.js';
+import { activeSnapshots } from './sshStore.js';
 
 const CLAUDE_PROJECTS_DIR = join(homedir(), '.claude', 'projects');
 
@@ -39,9 +40,10 @@ export interface AvailableAgents {
 }
 
 export function detectAvailableAgents(): AvailableAgents {
+  const remote = activeSnapshots();
   return {
-    claude: isClaudeCodeAvailable(),
-    codex: isCodexAvailable(),
+    claude: isClaudeCodeAvailable() || remote.some(snapshot => snapshot.claude.length > 0),
+    codex: isCodexAvailable() || remote.some(snapshot => snapshot.codex.length > 0),
     openclaw: isOpenClawAccessible(),
     opencode: isOpencodeAvailable(),
     pi: isPiAccessible(),

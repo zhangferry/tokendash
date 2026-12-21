@@ -11,6 +11,7 @@
  */
 
 import { startPriceRefresh } from './priceRefresh.js';
+import { startSshSync } from './sshSync.js';
 import { createApp } from './index.js';
 import type { Express } from 'express';
 import type { Server } from 'node:http';
@@ -133,6 +134,7 @@ async function main() {
   const { server, port } = await listenWithFallback(app, preferredPort);
 
   server.once('close', startPriceRefresh());
+  server.once('close', startSshSync());
   writePidFile();
   writePortFile(port);
 

@@ -1,11 +1,21 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { setPricingExchangeRate } from '../shared/modelPricing.js';
+import { z } from 'zod';
 
 export type AppLanguage = 'system' | 'en' | 'zh-CN';
 
+// OpenSSH handles usernames, keys and ports from ~/.ssh/config. Never accept
+// options, shell syntax, URLs or arbitrary commands as part of a destination.
+export const sshHost = z.string().trim().max(255)
+  .regex(/^(?:[a-zA-Z0-9_][\w.-]*@)?[a-zA-Z0-9_][\w.-]*$/);
+export const MAX_SSH_DEVICES = 8;
+const sshDevices = z.array(z.object({ host: sshHost, enabled: z.boolean() })).max(MAX_SSH_DEVICES);
+
 export interface AppSettings {
+  sshDevices?: z.infer<typeof sshDevices>;
   billing?: { exchangeRate: number };
   /** Shared desktop language so the macOS app, web dashboard and Tauri build agree. */
   language?: AppLanguage;
@@ -25,7 +35,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   },
 };
 
-function settingsFilePath(): string {
+export function settingsFilePath(): string {
   return process.env.TOKENDASH_SETTINGS_FILE || join(homedir(), '.tokendash', 'settings.json');
 }
 
@@ -60,7 +70,9 @@ export function readAppSettings(): AppSettings {
   try {
     if (!existsSync(path)) return DEFAULT_SETTINGS;
     const raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<AppSettings>;
+    const devices = sshDevices.safeParse(raw.sshDevices);
     return {
+      sshDevices: devices.success ? devices.data : [],
       billing: { exchangeRate: raw.billing?.exchangeRate ?? 6 },
       language: normalizeAppLanguage(raw.language),
       codex: {
@@ -72,9 +84,10 @@ export function readAppSettings(): AppSettings {
   }
 }
 
-/** Persist TokenDash server settings atomically enough for small local JSON files. */
+/** Readers in the daemon and parser worker should always see a complete settings file. */
 export function writeAppSettings(settings: AppSettings): AppSettings {
   const normalized: AppSettings = {
+    sshDevices: sshDevices.parse(settings.sshDevices ?? []),
     billing: { exchangeRate: settings.billing?.exchangeRate ?? 6 },
     language: normalizeAppLanguage(settings.language),
     codex: {
@@ -82,8 +95,14 @@ export function writeAppSettings(settings: AppSettings): AppSettings {
     },
   };
   const path = settingsFilePath();
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(normalized, null, 2)}\n`, 'utf8');
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const tmp = path + '.' + randomUUID();
+  try {
+    writeFileSync(tmp, `${JSON.stringify(normalized, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+    renameSync(tmp, path);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
   setPricingExchangeRate(normalized.billing!.exchangeRate);
   return normalized;
 }

@@ -123,10 +123,22 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsSectionHeader(title: L10n.t(.dataSources))
             SettingsCard {
-                SettingsRow(icon: "folder.badge.gearshape", title: L10n.t(.codexDataPaths), showDivider: false) {
+                SettingsRow(icon: "folder.badge.gearshape", title: L10n.t(.codexDataPaths)) {
                     Button(L10n.t(.configure)) { showCodexDataSourcesSheet = true }
                         .font(.system(size: 11, weight: .medium))
                         .controlSize(.small)
+                }
+                SettingsRow(icon: "network", title: L10n.t(.sshDevices), showDivider: false) {
+                    Button {
+                        guard let url = dashboardURL(port: state.daemonPort, fragment: "ssh-devices") else { return }
+                        NSWorkspace.shared.open(url)
+                    } label: {
+                        Label(L10n.t(.configure), systemImage: "arrow.up.right")
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .controlSize(.small)
+                    .disabled(!state.isDaemonReady)
+                    .help(state.isDaemonReady ? L10n.t(.openWebDashboard) : L10n.t(.startingService))
                 }
             }
         }

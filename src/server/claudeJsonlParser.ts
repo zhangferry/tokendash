@@ -1,5 +1,6 @@
 import { pricingVersion } from './pricingVersion.js';
-import { claudeUsageLines } from './claudeUsageLines.js';
+import { activeSnapshots } from './sshStore.js';
+import { claudeMessageKey, claudeUsageLines } from './claudeUsageLines.js';
 import './appSettings.js';
 import { getPricing, modelCostWithFallback, normalizePricingModel } from '../shared/modelPricing.js';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -31,15 +32,16 @@ function totalClaudeTokens(inputTokens: number, outputTokens: number, cacheCreat
 // Types
 // ---------------------------------------------------------------------------
 
-interface ParsedUsage {
+export interface ClaudeUsage {
   timestamp: string;
   model: string;
   inputTokens: number;
   outputTokens: number;
   cacheCreationTokens: number;
   cacheReadTokens: number;
-  cost: number;
+  oneHourWrites?: number;
   projectDir: string;
+  messageKey?: string;
 }
 
 interface ClaudeUsageFileRef {
@@ -166,52 +168,70 @@ function collectClaudeUsageFiles(): ClaudeUsageFileRef[] {
   return files;
 }
 
-function parseClaudeUsageFile(file: ClaudeUsageFileRef): ClaudeFileAggregate {
-  const summary: ClaudeFileAggregate = { daily: {}, projects: {}, blocks: {}, projectBlocks: {} };
+function parseClaudeUsageFile(file: ClaudeUsageFileRef): ClaudeUsage[] {
   let content: string;
   try {
     content = readFileSync(file.path, 'utf-8');
   } catch {
-    return summary;
+    return [];
   }
-  const projectName = extractProjectName(file.projectDir);
-  const lines = content.split('\n');
-  const usageLines = claudeUsageLines(lines);
+  return parseClaudeUsageLines(extractProjectName(file.projectDir), content.split('\n'));
+}
 
-  for (const [lineIndex, line] of lines.entries()) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-
-    let obj: Record<string, unknown>;
-    try { obj = JSON.parse(trimmed) as Record<string, unknown>; } catch { continue; }
-
-    if (obj.type !== 'assistant' || !obj.message) continue;
-    const msg = obj.message as Record<string, unknown>;
-    if (!usageLines.has(lineIndex)) continue;
-    const usage = (msg.usage as Record<string, number>) || {};
-
+export function parseClaudeUsageLines(projectDir: string, lines: string[]): ClaudeUsage[] {
+  const records: ClaudeUsage[] = [];
+  for (const index of claudeUsageLines(lines)) {
+    // claudeUsageLines has already validated the selected JSON lines.
+    const obj = JSON.parse(lines[index]);
+    const { model, usage } = obj.message;
     const inputTokens = usage.input_tokens || 0;
     const outputTokens = usage.output_tokens || 0;
     const cacheCreationTokens = usage.cache_creation_input_tokens || 0;
     const cacheReadTokens = usage.cache_read_input_tokens || 0;
-    const totalTokens = totalClaudeTokens(inputTokens, outputTokens, cacheCreationTokens, cacheReadTokens);
+    if (!totalClaudeTokens(inputTokens, outputTokens, cacheCreationTokens, cacheReadTokens)) continue;
+    records.push({
+      projectDir, timestamp: obj.timestamp, model: model || 'unknown',
+      inputTokens, outputTokens, cacheCreationTokens, cacheReadTokens,
+      oneHourWrites: usage.cache_creation?.ephemeral_1h_input_tokens,
+      messageKey: obj.sessionId || obj.session_id ? claudeMessageKey(obj) : undefined,
+    });
+  }
+  return records;
+}
 
-    if (totalTokens === 0) continue;
+/** Reconcile named requests across devices before pricing. Prefer the largest
+ * output snapshot; ties stay with the first source. Keep anonymous rows separate. */
+export function mergeClaudeUsage(local: ClaudeUsage[], remote: ClaudeUsage[][]): ClaudeUsage[] {
+  const combined = [...local];
+  const byMessage = new Map<string, number>();
+  local.forEach((row, index) => {
+    if (row.messageKey) byMessage.set(row.messageKey, index);
+  });
+  for (const source of remote) {
+    for (const row of source) {
+      const index = row.messageKey ? byMessage.get(row.messageKey) : undefined;
+      if (index === undefined) {
+        if (row.messageKey) byMessage.set(row.messageKey, combined.length);
+        combined.push(row);
+      } else if (row.outputTokens > combined[index].outputTokens) {
+        combined[index] = row;
+      }
+    }
+  }
+  return combined;
+}
 
-    const timestamp = obj.timestamp as string;
-    const model = (msg.model as string) || 'unknown';
+function summarizeClaudeUsage(records: ClaudeUsage[]): ClaudeFileAggregate {
+  const summary: ClaudeFileAggregate = { daily: {}, projects: {}, blocks: {}, projectBlocks: {} };
+  for (const row of records) {
+    const { projectDir: projectName, timestamp, model, inputTokens, cacheReadTokens, outputTokens, cacheCreationTokens } = row;
     const parsedUsage = {
-      timestamp,
-      model,
-      cost: calculateCost(inputTokens, cacheReadTokens, outputTokens, model, cacheCreationTokens, timestamp, usage.cache_creation),
-      inputTokens,
-      outputTokens,
-      cacheCreationTokens,
-      cacheReadTokens,
+      ...row,
+      cost: calculateCost(inputTokens, cacheReadTokens, outputTokens, model, cacheCreationTokens, timestamp,
+        { ephemeral_1h_input_tokens: row.oneHourWrites }),
     };
     const dayKey = getDateKey(timestamp, DEFAULT_TZ);
     const bucketKey = getMinuteKey(timestamp, DEFAULT_TZ);
-
     addUsageToBucket(claudeBucketFor(summary.daily, dayKey), parsedUsage);
     addUsageToBucket(claudeBucketFor(summary.blocks, bucketKey), parsedUsage);
 
@@ -221,18 +241,35 @@ function parseClaudeUsageFile(file: ClaudeUsageFileRef): ClaudeFileAggregate {
     if (!summary.projectBlocks[projectName]) summary.projectBlocks[projectName] = {};
     addUsageToBucket(claudeBucketFor(summary.projectBlocks[projectName], bucketKey), parsedUsage);
   }
-
   return summary;
 }
 
+let combinedUsage: { signature: string; summary: ClaudeFileAggregate } | undefined;
+
 function loadClaudeAggregates(): ClaudeFileAggregate[] {
-  const result = buildUsageFileIndex<ClaudeFileAggregate, ClaudeUsageFileRef>({
-    cacheName: 'claude-usage',
-    parserVersion: `${CLAUDE_INDEX_VERSION}:${pricingVersion()}`,
-    files: collectClaudeUsageFiles(),
-    parseFile: parseClaudeUsageFile,
+  const prices = pricingVersion();
+  const remote = activeSnapshots().filter(snapshot => snapshot.claude.length > 0);
+  const files = collectClaudeUsageFiles();
+  if (!remote.length) {
+    combinedUsage = undefined;
+    return buildUsageFileIndex<ClaudeFileAggregate, ClaudeUsageFileRef>({
+      cacheName: 'claude-usage',
+      parserVersion: `${CLAUDE_INDEX_VERSION}:${prices}`,
+      files,
+      parseFile: file => summarizeClaudeUsage(parseClaudeUsageFile(file)),
+    }).values;
+  }
+  // Only index individual requests when remote histories need reconciliation.
+  const result = buildUsageFileIndex<ClaudeUsage[], ClaudeUsageFileRef>({
+    cacheName: 'claude-requests', parserVersion: 'claude-requests-v1',
+    files, parseFile: parseClaudeUsageFile,
   });
-  return result.values;
+  const signature = [prices, result.signature, ...remote.map(snapshot => snapshot.revision)].join(':');
+  if (combinedUsage?.signature !== signature) {
+    const records = mergeClaudeUsage(result.values.flat(), remote.map(snapshot => snapshot.claude));
+    combinedUsage = { signature, summary: summarizeClaudeUsage(records) };
+  }
+  return [combinedUsage.summary];
 }
 
 // ---------------------------------------------------------------------------
@@ -350,7 +387,7 @@ function claudeBucketFor(map: Record<string, ClaudeAggregateBucket>, key: string
   return map[key];
 }
 
-function addUsageToBucket(bucket: ClaudeAggregateBucket, usage: Omit<ParsedUsage, 'projectDir'>): void {
+function addUsageToBucket(bucket: ClaudeAggregateBucket, usage: ClaudeUsage & { cost: number }): void {
   bucket.inputTokens += usage.inputTokens;
   bucket.outputTokens += usage.outputTokens;
   bucket.cacheCreationTokens += usage.cacheCreationTokens;

@@ -112,6 +112,21 @@ describe('modelBreakdownTokens', () => {
 });
 
 describe('mergeProjectEntries', () => {
+  it('keeps all model names and combines legacy estimates without adding cache reads twice', () => {
+    const part = { modelName: 'local', inputTokens: 100, outputTokens: 20, cacheReadTokens: 30, cacheCreationTokens: 0, cost: 0 };
+    const first = makeEntry({ totalTokens: 120, modelsUsed: ['local'], modelBreakdowns: [part] });
+    const second = makeEntry({ totalTokens: 160, estimatedTokens: 10, modelsUsed: ['local', 'extra'], modelBreakdowns: [
+      { ...part, totalTokens: 150, estimatedTokens: 0 },
+      { ...part, modelName: 'extra', inputTokens: 10, outputTokens: 0, cacheReadTokens: 0, estimatedTokens: 10 },
+    ] });
+    const [merged] = mergeProjectEntries([first, second]);
+    expect(merged.modelsUsed).toEqual(['local', 'extra']);
+    expect(merged.estimatedTokens).toBe(10);
+    expect(merged.modelBreakdowns.map(b => [b.totalTokens, b.estimatedTokens])).toEqual([[270, 0], [10, 10]]);
+    expect(merged.totalTokens).toBe(280);
+    expect(first.modelBreakdowns[0]).toEqual(part);
+  });
+
   it('accumulates each model total once when parsers omit breakdown totalTokens', () => {
     const first = makeEntry({
       totalTokens: 1_000,

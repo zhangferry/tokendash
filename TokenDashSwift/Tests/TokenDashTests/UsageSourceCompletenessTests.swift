@@ -79,6 +79,27 @@ final class UsageSourceCompletenessTests: XCTestCase {
         XCTAssertEqual(state.todaySummary?.tokens, 0)
         XCTAssertNil(state.errorMessage)
     }
+
+    func testRemovingLastSourceClearsSameDayChartAndProjectsAfterWarmup() async {
+        let state = AppState()
+        let now = Date()
+        state.usageUpdatedAt = now
+        state.hourlyData = [TimeBucket(start: now, minutes: 5, tokens: 1200, isPeak: true)]
+        state.projects = [ProjectRow(name: "dev · app", fullPath: "dev · app", input: 100,
+                                     output: 200, cached: 600, total: 1200)]
+
+        // Empty detail responses during warm-up can still have a positive daily total.
+        let warmup = BadgeUpdater(state: state, client: PartialUsageAPI(agents: ["codex"]), now: { now })
+        await warmup.performFullUpdate(forceRefresh: false, forceQuota: true)
+        XCTAssertEqual(state.hourlyData.first?.tokens, 1200)
+        XCTAssertEqual(state.projects.first?.total, 1200)
+
+        let empty = BadgeUpdater(state: state, client: PartialUsageAPI(agents: []), now: { now })
+        await empty.performFullUpdate(forceRefresh: true, forceQuota: true)
+        XCTAssertEqual(state.todaySummary?.tokens, 0)
+        XCTAssertTrue(state.hourlyData.allSatisfy { $0.tokens == 0 })
+        XCTAssertTrue(state.projects.isEmpty)
+    }
 }
 
 private actor PartialUsageAPI: APIClientProtocol {

@@ -1,5 +1,5 @@
 import { getPriceCatalog, getPricingExchangeRate } from '../shared/modelPricing.js';
-import { pricingVersion } from './pricingVersion.js';
+import { usageVersion } from './sshStore.js';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -65,7 +65,7 @@ function serializeOptions(options?: Partial<AggregateOptions> & { granularity?: 
 type CodexServiceOptions = Partial<AggregateOptions> & { granularity?: BlockGranularity };
 
 function requestKey(kind: CodexResponseKind, options?: CodexServiceOptions): string {
-  return `${pricingVersion()}:${kind}:${JSON.stringify(serializeOptions(options) ?? {})}`;
+  return `${usageVersion('codex')}:${kind}:${JSON.stringify(serializeOptions(options) ?? {})}`;
 }
 
 function workerTimeoutMs(): number {
@@ -187,6 +187,9 @@ export async function getCodexResponse<K extends CodexResponseKind>(
 
   const promise = runInWorker(kind, options)
     .then(data => {
+      for (const [cachedKey, entry] of resultCache) {
+        if (Date.now() > entry.expiresAt) resultCache.delete(cachedKey);
+      }
       resultCache.set(key, { data, expiresAt: Date.now() + RESULT_TTL_MS });
       return data;
     })

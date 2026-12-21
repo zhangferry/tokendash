@@ -22,7 +22,8 @@ export default defineConfig({
         // Otherwise its SPA fallback returns HTML for new API routes and breaks
         // detail views that expect JSON.
         target: 'http://127.0.0.1:3457',
-        changeOrigin: true,
+        // Preserve the browser Host for the SSH settings same-origin check.
+        changeOrigin: false,
       },
     },
   },

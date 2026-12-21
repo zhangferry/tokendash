@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "ai-color-palette",
+        "value": "*",
+        "files": [
+          "src/client/components/Dashboard.tsx"
+        ],
+        "createdAt": "2026-12-20T05:43:37.523Z",
+        "reason": "既有分类图表色板与 indigo 强调色，无渐变或暗底霓虹；attribution unknown，非本次改动"
+      }
+    ]
+  }
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { modelTokenMode, modelBreakdownTokens } from '../../client/utils/modelAggregation.js';
+import { mergeProjectEntries, modelTokenMode, modelBreakdownTokens } from '../../client/utils/modelAggregation.js';
 import type { DailyEntry } from '../../shared/types.js';
 
 function makeEntry(overrides: Partial<DailyEntry> & Pick<DailyEntry, 'totalTokens' | 'modelBreakdowns'>): DailyEntry {
@@ -102,5 +102,73 @@ describe('modelBreakdownTokens', () => {
     const noCache = { ...breakdown, cacheReadTokens: 0 };
     expect(modelBreakdownTokens(noCache, 'inputOutput')).toBe(1_200);
     expect(modelBreakdownTokens(noCache, 'withReadCache')).toBe(1_200);
+  });
+
+  it('prefers the breakdown total when the parser provides it', () => {
+    const withTotal = { ...breakdown, totalTokens: 2_000 };
+    expect(modelBreakdownTokens(withTotal, 'inputOutput')).toBe(2_000);
+    expect(modelBreakdownTokens(withTotal, 'withAllCache')).toBe(2_000);
+  });
+});
+
+describe('mergeProjectEntries', () => {
+  it('accumulates each model total once when parsers omit breakdown totalTokens', () => {
+    const first = makeEntry({
+      totalTokens: 1_000,
+      modelBreakdowns: [
+        { modelName: 'local', inputTokens: 1_000, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, cost: 0, estimatedTokens: 0 },
+      ],
+    });
+    const second = makeEntry({
+      totalTokens: 2_000,
+      modelBreakdowns: [
+        { modelName: 'local', inputTokens: 2_000, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, cost: 0, estimatedTokens: 0 },
+      ],
+    });
+
+    const [merged] = mergeProjectEntries([first, second]);
+    expect(merged.totalTokens).toBe(3_000);
+    expect(merged.modelBreakdowns).toHaveLength(1);
+    expect(merged.modelBreakdowns[0].totalTokens).toBe(3_000);
+  });
+
+  it('prefers parser-provided breakdown totals when merging projects', () => {
+    const first = makeEntry({
+      totalTokens: 1_500,
+      modelBreakdowns: [
+        { modelName: 'qwen', inputTokens: 400, outputTokens: 100, cacheCreationTokens: 0, cacheReadTokens: 500, cost: 0, estimatedTokens: 500, totalTokens: 1_000 },
+      ],
+    });
+    const second = makeEntry({
+      totalTokens: 2_500,
+      modelBreakdowns: [
+        { modelName: 'qwen', inputTokens: 400, outputTokens: 100, cacheCreationTokens: 0, cacheReadTokens: 500, cost: 0, estimatedTokens: 500, totalTokens: 2_000 },
+      ],
+    });
+
+    const [merged] = mergeProjectEntries([first, second]);
+    expect(merged.modelBreakdowns[0].totalTokens).toBe(3_000);
+  });
+
+  it('keeps different models and dates separate and sorts by date', () => {
+    const early = makeEntry({
+      date: '2026-05-18',
+      totalTokens: 100,
+      modelBreakdowns: [
+        { modelName: 'claude', inputTokens: 100, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, cost: 0, estimatedTokens: 0 },
+      ],
+    });
+    const late = makeEntry({
+      date: '2026-05-19',
+      totalTokens: 200,
+      modelBreakdowns: [
+        { modelName: 'gpt', inputTokens: 200, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, cost: 0, estimatedTokens: 0 },
+      ],
+    });
+
+    const merged = mergeProjectEntries([late, early]);
+    expect(merged.map((entry) => entry.date)).toEqual(['2026-05-18', '2026-05-19']);
+    expect(merged[0].modelBreakdowns.map((breakdown) => breakdown.modelName)).toEqual(['claude']);
+    expect(merged[1].modelBreakdowns.map((breakdown) => breakdown.modelName)).toEqual(['gpt']);
   });
 });

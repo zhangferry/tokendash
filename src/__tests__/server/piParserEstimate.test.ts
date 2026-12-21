@@ -172,6 +172,9 @@ describe('buildDailyFromSessions 估算标记聚合', () => {
     const qwen = day.modelBreakdowns.find(b => b.modelName === 'qwen-3.8-27B')!;
     const flash = day.modelBreakdowns.find(b => b.modelName === 'deepseek-flash')!;
 
+    expect(qwen.totalTokens).toBe(qwen.inputTokens + qwen.outputTokens);
+    expect(flash.totalTokens).toBe(flash.inputTokens + flash.outputTokens);
+    expect(day.modelBreakdowns.reduce((sum, breakdown) => sum + (breakdown.totalTokens ?? 0), 0)).toBe(day.totalTokens);
     expect(estimatedSum).toBe(qwen.estimatedTokens);
     expect(estimatedSum).toBeGreaterThan(0); // 明细按模型拆分后只有 qwen 有估算
     expect(qwen.estimatedTokens).toBeGreaterThan(0);

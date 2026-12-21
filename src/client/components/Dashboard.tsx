@@ -14,7 +14,7 @@ import { useI18n } from '../i18n/I18nProvider.js';
 import { DismissibleNotice } from './DismissibleNotice.js';
 import { useCurrency } from '../hooks/useCurrency.js';
 import { cacheHitRate as calculateCacheHitRate } from '../utils/cacheCalculations.js';
-import { modelTokenMode, modelBreakdownTokens } from '../utils/modelAggregation.js';
+import { mergeProjectEntries, modelTokenMode, modelBreakdownTokens } from '../utils/modelAggregation.js';
 
 import { getPricing, PRICING_SOURCE } from '../../shared/modelPricing.js';
 import { shortModelName } from '../utils/modelNames.js';
@@ -148,44 +148,8 @@ function filterByTime<T extends { date?: string; startTime?: string }>(data: T[]
 }
 
 function filterProjectDaily(projects: Record<string, DailyEntry[]>, project: string, range: TimeRangeKey): DailyEntry[] {
-  if (!project) {
-    // Merge all projects by date
-    const merged: Record<string, DailyEntry> = {};
-    for (const entries of Object.values(projects)) {
-      for (const e of filterByTime(entries, range)) {
-        if (!merged[e.date]) {
-          merged[e.date] = { ...e, modelsUsed: [...e.modelsUsed], modelBreakdowns: e.modelBreakdowns.map(b => ({ ...b })) };
-        } else {
-          const m = merged[e.date];
-          m.inputTokens += e.inputTokens;
-          m.outputTokens += e.outputTokens;
-          m.cacheCreationTokens += e.cacheCreationTokens;
-          m.cacheReadTokens += e.cacheReadTokens;
-          m.totalTokens += e.totalTokens;
-          m.totalCost += e.totalCost;
-          if (e.costAvailable === false) m.costAvailable = false;
-          m.estimatedTokens += e.estimatedTokens ?? 0;
-          for (const b of e.modelBreakdowns) {
-            const existing = m.modelBreakdowns.find(x => x.modelName === b.modelName);
-            if (existing) {
-              existing.inputTokens += b.inputTokens;
-              existing.outputTokens += b.outputTokens;
-              existing.cacheCreationTokens += b.cacheCreationTokens;
-              existing.cacheReadTokens += b.cacheReadTokens;
-              existing.cost += b.cost;
-              if (b.costAvailable === false) existing.costAvailable = false;
-              if (existing.totalTokens !== undefined) existing.totalTokens += b.totalTokens ?? 0;
-              existing.estimatedTokens += b.estimatedTokens ?? 0;
-            } else {
-              m.modelBreakdowns.push({ ...b });
-            }
-          }
-        }
-      }
-    }
-    return Object.values(merged).sort((a, b) => a.date.localeCompare(b.date));
-  }
-  return filterByTime(projects[project] || [], range);
+  if (project) return filterByTime(projects[project] || [], range);
+  return mergeProjectEntries(Object.values(projects).flatMap((entries) => filterByTime(entries, range)));
 }
 
 

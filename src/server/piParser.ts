@@ -395,6 +395,7 @@ function mergeAggregateBucket(target: AggregateBucket, source: AggregateBucket):
 function accToEntry(date: string, acc: TokenAccumulator, modelAccs: Map<string, TokenAccumulator>): DailyEntry {
   const modelBreakdowns: ModelBreakdown[] = [...modelAccs.entries()].map(([modelName, m]) => ({
     modelName,
+    totalTokens: m.totalTokens,
     inputTokens: m.inputTokens,
     outputTokens: m.outputTokens,
     cacheCreationTokens: m.cacheWriteTokens,

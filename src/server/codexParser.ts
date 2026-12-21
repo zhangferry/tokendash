@@ -19,10 +19,12 @@ const TokenUsageSchema = z.object({
   output_tokens: z.number().default(0),
   reasoning_output_tokens: z.number().default(0),
   total_tokens: z.number().default(0),
-}).default({ input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 0 });
+});
 
 const TokenCountInfoSchema = z.object({
-  total_token_usage: TokenUsageSchema,
+  // Only the cumulative count has a default. A missing per-turn count
+  // tells the parser to derive the delta from successive snapshots.
+  total_token_usage: TokenUsageSchema.prefault({}),
   last_token_usage: TokenUsageSchema.optional(),
 }).nullable().default(null);
 

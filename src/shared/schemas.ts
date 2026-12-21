@@ -55,7 +55,7 @@ export const ProjectEntrySchema = z.object({
 export const ProjectsResponseSchema = z.object({
   sourceErrors: SourceErrorsSchema,
   coverageNotes: CoverageNotesSchema,
-  projects: z.record(z.array(DailyEntrySchema).default([])).default({}),
+  projects: z.record(z.string(), z.array(DailyEntrySchema).default([])).default({}),
 });
 
 export function validateDaily(data: unknown) {
@@ -126,7 +126,7 @@ const AnalyticsResponseSchema = z.object({
   codeChangeTrend: z.array(DailyCodeChangeSchema).default([]),
   toolUsageDistribution: z.array(ToolUsageEntrySchema).default([]),
   productivityKPIs: ProductivityKPIsSchema,
-  toolCallTrend: z.array(z.record(z.union([z.string(), z.number()]))).default([]),
+  toolCallTrend: z.array(z.record(z.string(), z.union([z.string(), z.number()]))).default([]),
 });
 
 export function validateAnalytics(data: unknown) {
@@ -258,7 +258,7 @@ const SessionAnalyticsResponseSchema = z.object({
   }),
   llmCallTrend: z.array(z.object({
     date: z.string(),
-    models: z.record(z.number()).default({}),
+    models: z.record(z.string(), z.number()).default({}),
     total: z.number().optional(),
   })).default([]),
   skillDistribution: z.array(z.object({ name: z.string(), count: z.number().default(0) })).optional(),

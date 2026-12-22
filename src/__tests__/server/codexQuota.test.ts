@@ -76,6 +76,10 @@ describe('Codex plan account', () => {
     expect((await codexAdapter.fetch()).windows[0].remainingPercent).toBe(60);
     expect(process.env.CODEX_HOME).toBe(official);
 
+    // An executable wrapper with a missing interpreter passes X_OK but fails
+    // to spawn. The desktop hides not_configured, even with retained limits.
+    writeFileSync(binary, '#!/missing/codex/interpreter\n');
+    await expect(codexAdapter.fetch()).rejects.toMatchObject({ status: { state: 'upstream_unavailable' } });
     rmSync(binary);
     await expect(codexAdapter.fetch()).rejects.toMatchObject({ status: { state: 'upstream_unavailable' } });
   });

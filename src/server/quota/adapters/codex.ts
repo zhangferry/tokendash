@@ -180,12 +180,14 @@ export function codexAppServerArgs(): string[] {
 function toQuotaError(err: unknown): QuotaError {
   const msg = err instanceof Error ? err.message : String(err);
   if (/not found|ENOENT|spawn/i.test(msg)) {
-    return new QuotaError({ state: 'not_configured', message: 'codex app-server unavailable' });
+    // Discovery already selected a profile. A failed launch must keep its
+    // plan visible, even when an executable wrapper has a missing interpreter.
+    return new QuotaError({ state: 'upstream_unavailable', message: 'codex app-server unavailable' });
   }
   if (/401|403|unauthor|auth/i.test(msg)) {
     return new QuotaError({ state: 'auth_failed', message: 'codex session not authenticated' });
   }
-  return new QuotaError({ state: 'upstream_unavailable', message: msg.slice(0, 200) });
+  return new QuotaError({ state: 'upstream_unavailable', message: 'Codex quota query failed' });
 }
 
 /** Minimal line-delimited JSON-RPC 2.0 client over a child process stdio. */

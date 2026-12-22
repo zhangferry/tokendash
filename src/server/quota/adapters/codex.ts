@@ -266,7 +266,7 @@ interface CodexBinaryResolutionOptions {
 /**
  * Resolve Codex independently of the launch environment. Finder-launched apps
  * normally receive only /usr/bin:/bin:/usr/sbin:/sbin, while Codex is commonly
- * installed in Codex.app, Homebrew, Volta, or an NVM version directory.
+ * bundled with ChatGPT or Codex, or installed via Homebrew, Volta, or NVM.
  */
 export function resolveCodexBinary(options: CodexBinaryResolutionOptions = {}): string | null {
   const home = options.home ?? homedir();
@@ -276,10 +276,18 @@ export function resolveCodexBinary(options: CodexBinaryResolutionOptions = {}): 
   const nvmRoot = join(home, '.nvm', 'versions', 'node');
   const nvmVersions = options.nvmVersions ?? readDirectoryNames(nvmRoot);
 
+  // Prefer the desktop runtime over a separately installed CLI: the two
+  // versions may have different migrations for the same account database.
+  const appResources = ['/Applications', join(home, 'Applications')].flatMap(root =>
+    ['Codex.app', 'ChatGPT.app'].map(app => join(root, app, 'Contents', 'Resources')),
+  );
   const candidates = [
     explicitBinary,
-    '/Applications/Codex.app/Contents/Resources/codex',
-    join(home, 'Applications', 'Codex.app', 'Contents', 'Resources', 'codex'),
+    ...appResources.flatMap(resources => [
+      join(resources, 'codex-cli', 'bin', 'codex'),
+      join(resources, 'codex-cli', 'CodexCLI.app', 'Contents', 'MacOS', 'codex'),
+      join(resources, 'codex'),
+    ]),
     '/opt/homebrew/bin/codex',
     '/usr/local/bin/codex',
     join(home, '.local', 'bin', 'codex'),

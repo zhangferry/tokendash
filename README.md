@@ -179,10 +179,14 @@ shows the issue. If a plan refresh fails, the panel keeps the previous limits
 and shows when they were last updated.
 TokenDash stores credentials for other providers locally in `~/.tokendash/credentials.json`.
 
-#### Select a Codex plan account
+#### Codex plan discovery
 
-By default, TokenDash looks for a login in `CODEX_HOME` (normally `~/.codex`)
-and uses `CODEX_BIN` or a detected Codex CLI. Additional data paths in Settings,
+Standard installations need no extra settings. TokenDash uses the login in
+`~/.codex` or `CODEX_HOME` and finds the CLI automatically. On macOS it checks
+ChatGPT.app and Codex.app in `/Applications` and `~/Applications` before
+standalone installs such as Homebrew. An explicit `CODEX_BIN` takes precedence.
+
+Additional data paths in Settings,
 `TOKENDASH_CODEX_HOME` and `TOKENDASH_CODEX_HOMES` only contribute usage history.
 If your login was previously found through one of those paths, configure the
 account explicitly to keep seeing its plan.

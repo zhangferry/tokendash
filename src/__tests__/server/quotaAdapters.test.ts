@@ -387,6 +387,23 @@ describe('Codex CLI discovery', () => {
     expect(resolved).toBe(executable);
   });
 
+  it.each([
+    '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex',
+    '/Users/tester/Applications/Codex.app/Contents/Resources/codex-cli/bin/codex',
+    '/Applications/Codex.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex',
+    '/Users/tester/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex',
+  ])('prefers the bundled CLI at %s over a separate Homebrew installation', (binary) => {
+    const options = {
+      home: '/Users/tester',
+      path: '/usr/bin:/bin',
+      explicitBinary: '',
+      isExecutable: (candidate: string) => candidate === binary || candidate === '/opt/homebrew/bin/codex',
+      nvmVersions: [] as string[],
+    };
+    expect(resolveCodexBinary(options)).toBe(binary);
+    expect(resolveCodexBinary({ ...options, explicitBinary: '/opt/homebrew/bin/codex' })).toBe('/opt/homebrew/bin/codex');
+  });
+
   it('finds the newest executable Codex CLI installed by nvm', () => {
     const resolved = resolveCodexBinary({
       home: '/Users/tester',

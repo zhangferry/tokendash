@@ -36,6 +36,22 @@ afterEach(() => {
 });
 
 describe('Codex plan account', () => {
+  it.runIf(process.platform !== 'win32')('discovers the default login without quota settings or Codex environment variables', async () => {
+    vi.stubEnv('HOME', root);
+    vi.stubEnv('CODEX_HOME', undefined);
+    vi.stubEnv('CODEX_BIN', undefined);
+    vi.stubEnv('TOKENDASH_CODEX_HOME', undefined);
+    vi.stubEnv('TOKENDASH_SETTINGS_FILE', join(root, 'no-settings.json'));
+    vi.stubEnv('PATH', '/usr/bin:/bin');
+    const cliDir = join(root, 'Applications', 'ChatGPT.app', 'Contents', 'Resources', 'codex-cli', 'bin');
+    mkdirSync(cliDir, { recursive: true });
+    writeFileSync(join(cliDir, 'codex'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+    mkdirSync(join(root, '.codex'));
+    writeFileSync(join(root, '.codex', 'auth.json'), '{}');
+    const { codexAdapter } = await import('../../server/quota/adapters/codex.js');
+    expect(await codexAdapter.isConfigured()).toBe(true);
+  });
+
   it('never queries a login found only in extra usage paths', async () => {
     const { codexAdapter } = await import('../../server/quota/adapters/codex.js');
     expect(await codexAdapter.isConfigured()).toBe(false);

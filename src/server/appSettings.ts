@@ -14,6 +14,11 @@ export const sshHost = z.string().trim().max(255)
 export const MAX_SSH_DEVICES = 8;
 const sshDevices = z.array(z.object({ host: sshHost, enabled: z.boolean() })).max(MAX_SSH_DEVICES);
 
+// Local file only. Never accept an executable path from a settings API request.
+// Keep an invalid pin distinct from no pin so it cannot select another account.
+const codexQuota = z.object({ home: z.string(), binary: z.string() })
+  .catch({ home: '', binary: '' }).optional();
+
 export interface AppSettings {
   sshDevices?: z.infer<typeof sshDevices>;
   billing?: { exchangeRate: number };
@@ -21,6 +26,7 @@ export interface AppSettings {
   language?: AppLanguage;
   codex: {
     customDataPaths: string[];
+    quota?: z.infer<typeof codexQuota>;
   };
 }
 
@@ -77,6 +83,7 @@ export function readAppSettings(): AppSettings {
       language: normalizeAppLanguage(raw.language),
       codex: {
         customDataPaths: normalizeDataPathList(raw.codex?.customDataPaths ?? []),
+        quota: codexQuota.parse(raw.codex?.quota),
       },
     };
   } catch {
@@ -92,6 +99,7 @@ export function writeAppSettings(settings: AppSettings): AppSettings {
     language: normalizeAppLanguage(settings.language),
     codex: {
       customDataPaths: normalizeDataPathList(settings.codex.customDataPaths),
+      quota: settings.codex.quota,
     },
   };
   const path = settingsFilePath();
@@ -111,10 +119,9 @@ setPricingExchangeRate(readAppSettings().billing?.exchangeRate ?? 6);
 
 /** Replace the custom Codex-compatible data paths stored in TokenDash settings. */
 export function updateCodexCustomDataPaths(paths: string[]): AppSettings {
+  const settings = readAppSettings();
   return writeAppSettings({
-    ...readAppSettings(),
-    codex: {
-      customDataPaths: paths,
-    },
+    ...settings,
+    codex: { ...settings.codex, customDataPaths: paths },
   });
 }

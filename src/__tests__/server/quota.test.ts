@@ -103,21 +103,24 @@ describe('QuotaService', () => {
     expect(res.providers.find((p) => p.provider === 'claude')?.status.state).toBe('ok');
   });
 
-  it('retains last good snapshot as cached ok data when a refresh fails', async () => {
-    // Short TTL so the seeded success snapshot is expired (not fresh) when
-    // fetchOne runs — only then does a failed refresh fall through to stale.
-    const cache = new QuotaCache(1);
-    cache.set(makeSnapshot('codex', 'OpenAI Codex'));
-    await new Promise((r) => setTimeout(r, 5)); // let TTL expire
-    const registry = new QuotaAdapterRegistry();
-    registry.register(fakeAdapter('codex', 'OpenAI Codex', {
-      error: new QuotaError({ state: 'upstream_unavailable', message: 'down' }),
-    }));
-    const service = new QuotaService(registry, cache);
-    const snap = await service.fetchOne('codex');
-    expect(snap?.freshness).toBe('cached');
-    expect(snap?.status.state).toBe('ok');
-    expect(snap?.windows.length).toBeGreaterThan(0); // retained from prior success
+  it('reports failed refreshes with the last successful windows and timestamp until recovery', async () => {
+    const previous = makeSnapshot('codex', 'OpenAI Codex');
+    previous.fetchedAt = '2026-01-01T08:45:00.000Z';
+    const adapter = fakeAdapter('codex', 'OpenAI Codex', { snapshot: previous });
+    const { service } = buildService([adapter]);
+    await service.fetchAll();
+    expect((await service.fetchAll()).providers[0]).toMatchObject({ freshness: 'cached', status: { state: 'ok' } });
+
+    const status = { state: 'upstream_unavailable' as const, message: 'down' };
+    adapter.fetch = async () => { throw new QuotaError(status); };
+    const retained = { ...previous, freshness: 'stale', status };
+    expect((await service.refreshAll()).providers[0]).toEqual(retained);
+    expect((await service.fetchAll()).providers[0]).toEqual(retained);
+
+    const recovered = makeSnapshot('codex', 'OpenAI Codex', 2);
+    adapter.fetch = async () => recovered;
+    expect((await service.fetchAll()).providers[0]).toEqual(recovered);
+    expect((await service.fetchAll()).providers[0]).toEqual({ ...recovered, freshness: 'cached' });
   });
 
   it('force refresh returns a new snapshot instead of an older in-flight snapshot', async () => {

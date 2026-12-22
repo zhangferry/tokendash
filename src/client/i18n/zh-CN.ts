@@ -421,7 +421,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'popover.plan.title': '编程套餐',
   'popover.plan.empty': '尚未配置编程套餐。',
   'popover.plan.noLimits': '未报告生效中的额度。',
-  'popover.plan.stale': '已过期',
+  'popover.plan.refreshFailed': '更新失败 · 上次成功更新 {time}',
   'popover.plan.window.now': '当前',
   'popover.plan.status.authFailed': '认证失败 — 请检查凭据',
   'popover.plan.status.upstreamUnavailable': '服务商暂时不可用',

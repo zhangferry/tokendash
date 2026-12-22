@@ -78,7 +78,7 @@ function WindowChip({ window }: { window: QuotaWindow }) {
 }
 
 export function CodingPlanSection({ quotas }: CodingPlanSectionProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <div className="section" style={{ paddingBottom: 10 }}>
       <div className="section-head">
@@ -91,6 +91,7 @@ export function CodingPlanSection({ quotas }: CodingPlanSectionProps) {
         <div className="quota-list">
           {quotas.map((quota) => {
             const windows = quota.windows.filter((window) => !isMcpWindow(window));
+            const retained = windows.length > 0 && quota.freshness === 'stale';
             const groups = quota.provider === 'antigravity'
               ? [...windows.reduce((groups, window) => {
                 const name = window.modelName ?? 'Models';
@@ -103,10 +104,19 @@ export function CodingPlanSection({ quotas }: CodingPlanSectionProps) {
                 <div className="quota-title">
                   <span className="quota-name">{quota.displayName}</span>
                   {quota.planName ? <span className="quota-plan">{quota.planName}</span> : null}
-                  {quota.freshness === 'stale' ? <span className="quota-stale">{t('popover.plan.stale')}</span> : null}
                 </div>
 
-                {quota.status.state === 'ok' && windows.length > 0 ? (
+                {retained && (
+                  <div className="quota-status" title={statusMessage(quota.status, t)}>
+                    <span className="warn"><WarningIcon size={9} /></span>
+                    {t('popover.plan.refreshFailed', {
+                      time: new Date(quota.fetchedAt).toLocaleString(locale, {
+                        month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+                      }),
+                    })}
+                  </div>
+                )}
+                {windows.length > 0 && (quota.status.state === 'ok' || retained) ? (
                   <div>
                     {groups.map(([name, group]) => <div className="quota-window-group" key={name}>
                       {/* The Gemini group is Antigravity's own default; label only the alternative model family. */}

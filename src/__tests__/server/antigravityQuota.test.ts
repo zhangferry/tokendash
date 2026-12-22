@@ -119,7 +119,7 @@ describe('Antigravity Coding Plan quota', () => {
     const first = await service.fetchAll(); expect(first.providers[0].windows).toHaveLength(4);
     mocks.execFile.mockImplementation((_file, _args, _options, callback) => callback(new Error('offline'), '', ''));
     const refreshed = await service.refreshAll();
-    expect(refreshed.providers[0]).toMatchObject({ freshness: 'cached', status: { state: 'ok' } });
+    expect(refreshed.providers[0]).toMatchObject({ freshness: 'stale', status: { state: 'upstream_unavailable' } });
     expect(refreshed.providers[0].windows).toEqual(first.providers[0].windows);
   });
 });

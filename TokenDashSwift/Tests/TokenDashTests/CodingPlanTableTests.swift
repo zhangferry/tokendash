@@ -214,12 +214,27 @@ final class CodingPlanTableTests: XCTestCase {
         let error = CodingPlanSection(quotas: [quota("codex", name: "Codex", state: "timed_out", windows: [])])
         XCTAssertFalse(error.hasActivePlans)
         XCTAssertEqual(error.preferredHeight, 74)
+        XCTAssertNil(error.rows[0].lastSuccess)
         let retained = CodingPlanSection(quotas: [quota("codex", name: "Codex", state: "timed_out", windows: [
             window("retained", label: "Weekly", mins: 10080, used: 9),
         ])])
         XCTAssertTrue(retained.hasActivePlans)
         XCTAssertTrue(retained.rows[0].stale)
         XCTAssertEqual(retained.rows[0].windows.first?.usedPercent, 9)
+        XCTAssertEqual(retained.rows[0].lastSuccess, ISO8601DateFormatter().date(from: "2026-12-02T01:00:00Z"))
+        XCTAssertEqual(retained.preferredHeight, 92)
+    }
+
+    func testFailedRefreshAddsOneTimestampAcrossModelFamilies() {
+        let plan = quota("claude", name: "Claude", windows: [
+            window("a", label: "Weekly", mins: 10080, used: 12),
+            window("b", label: "Weekly · Opus", mins: 10080, used: 31),
+        ])
+        let cached = CodingPlanSection(quotas: [plan])
+        let stale = CodingPlanSection(quotas: [plan.stale()])
+        XCTAssertTrue(cached.rows.allSatisfy { $0.lastSuccess == nil })
+        XCTAssertEqual(stale.rows.map { $0.lastSuccess != nil }, [true, false])
+        XCTAssertEqual(stale.preferredHeight, cached.preferredHeight + 18)
     }
 
     func testDimensionTitles() {

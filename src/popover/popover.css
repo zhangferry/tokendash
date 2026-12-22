@@ -398,13 +398,6 @@ body {
   padding: 1px 5px;
 }
 
-.quota-stale {
-  margin-left: auto;
-  font-size: 9px;
-  font-weight: 500;
-  color: var(--cached-color);
-}
-
 .quota-chips {
   display: flex;
   align-items: flex-start;

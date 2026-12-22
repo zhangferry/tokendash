@@ -1,12 +1,13 @@
-import { existsSync, readdirSync, accessSync, constants } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, readdirSync, accessSync, constants, statSync } from 'node:fs';
+import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { QuotaSnapshot, QuotaWindow } from '../types.js';
 import type { QuotaAdapter } from '../adapter.js';
 import { QuotaError, baseSnapshot } from '../adapter.js';
 import { unixToIso, windowFromPercent } from '../helpers.js';
-import { getCodexHomes } from '../../codexDataSources.js';
+import { readAppSettings } from '../../appSettings.js';
+import { getOfficialCodexDataPaths } from '../../codexDataSources.js';
 
 /**
  * OpenAI Codex adapter.
@@ -35,10 +36,14 @@ export interface CodexRateLimitsResult {
 
 type CodexRateLimitTier = NonNullable<CodexRateLimit['primary']>;
 
-function codexHome(): string {
-  return getCodexHomes().find(home => existsSync(join(home, 'auth.json')))
-    || process.env.CODEX_HOME
-    || join(homedir(), '.codex');
+// Read the account and CLI together at daemon startup. The quota cache lives
+// for the same lifetime and must never carry one account's limits to another.
+const pinned = readAppSettings().codex.quota;
+
+function codexHome(): string | undefined {
+  // Extra transcript roots may belong to other clients with incompatible DBs.
+  const homes = pinned ? [pinned.home] : getOfficialCodexDataPaths();
+  return homes.find(home => isAbsolute(home) && existsSync(join(home, 'auth.json')));
 }
 
 export const codexAdapter: QuotaAdapter = {
@@ -52,10 +57,8 @@ export const codexAdapter: QuotaAdapter = {
   fetchTimeoutMs: 30_000,
 
   async isConfigured(): Promise<boolean> {
-    // Only surface Codex when the official login file and a runnable official
-    // CLI are both present. Finder-launched apps have a minimal PATH, so binary
-    // discovery must not rely on `which codex`.
-    return existsSync(join(codexHome(), 'auth.json')) && resolveCodexBinary() !== null;
+    // Show configuration errors for an explicit pair even if a path disappears.
+    return !!pinned || (!!codexHome() && resolveCodexBinary() !== null);
   },
 
   async fetch(): Promise<QuotaSnapshot> {
@@ -135,15 +138,19 @@ function capitalize(s: string): string {
 // --- JSON-RPC over the codex app-server ---
 
 async function queryRateLimits(): Promise<CodexRateLimitsResult> {
-  const codexBinary = resolveCodexBinary();
-  if (!codexBinary) {
-    throw new QuotaError({ state: 'not_configured', message: 'official Codex CLI not found' });
+  const home = codexHome();
+  if (!home) {
+    throw new QuotaError({ state: 'auth_failed', message: 'Codex login not found in the selected home' });
+  }
+  const codexBinary = pinned ? pinned.binary : resolveCodexBinary();
+  if (!codexBinary || (pinned && (!isAbsolute(codexBinary) || !defaultIsExecutable(codexBinary)))) {
+    throw new QuotaError({ state: 'upstream_unavailable', message: 'Codex CLI unavailable' });
   }
   const binaryDir = dirname(codexBinary);
-  const childPath = [binaryDir, process.env.PATH].filter(Boolean).join(':');
+  const childPath = [binaryDir, process.env.PATH].filter(Boolean).join(delimiter);
   const proc = spawn(codexBinary, codexAppServerArgs(), {
     stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, CODEX_HOME: codexHome(), PATH: childPath },
+    env: { ...process.env, CODEX_HOME: home, PATH: childPath },
   });
   const client = new JsonRpcClient(proc);
   try {
@@ -279,7 +286,7 @@ export function resolveCodexBinary(options: CodexBinaryResolutionOptions = {}): 
     ...nvmVersions
       .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
       .map((version) => join(nvmRoot, version, 'bin', 'codex')),
-    ...path.split(':').filter(Boolean).map((directory) => join(directory, 'codex')),
+    ...path.split(delimiter).filter(Boolean).map((directory) => join(directory, 'codex')),
   ];
 
   for (const candidate of candidates) {
@@ -291,7 +298,7 @@ export function resolveCodexBinary(options: CodexBinaryResolutionOptions = {}): 
 function defaultIsExecutable(candidate: string): boolean {
   try {
     accessSync(candidate, constants.X_OK);
-    return true;
+    return statSync(candidate).isFile();
   } catch {
     return false;
   }

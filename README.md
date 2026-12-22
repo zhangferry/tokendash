@@ -175,8 +175,37 @@ the signed-in `agy` CLI's read-only `/usage` command without a separate key.
 TokenDash finds the standard `~/.gemini/bin/agy` installation even when a
 menu-bar launch has a limited PATH. `ANTIGRAVITY_CLI_PATH` can select a custom
 CLI executable. If the CLI is unavailable or signed out, the Antigravity card
-shows the issue. Failed refreshes retain previously fetched limits.
+shows the issue. If a plan refresh fails, the panel keeps the previous limits
+and shows when they were last updated.
 TokenDash stores credentials for other providers locally in `~/.tokendash/credentials.json`.
+
+#### Select a Codex plan account
+
+By default, TokenDash looks for a login in `CODEX_HOME` (normally `~/.codex`)
+and uses `CODEX_BIN` or a detected Codex CLI. Additional data paths in Settings,
+`TOKENDASH_CODEX_HOME` and `TOKENDASH_CODEX_HOMES` only contribute usage history.
+If your login was previously found through one of those paths, configure the
+account explicitly to keep seeing its plan.
+
+To use a separate profile, add `quota` inside the existing `codex` object in
+`~/.tokendash/settings.json`. Keep your other settings. Use absolute paths to
+the directory containing `auth.json` and the trusted CLI that manages it.
+
+```json
+{
+  "codex": {
+    "quota": {
+      "home": "/path/to/codex-profile",
+      "binary": "/path/to/its/bin/codex"
+    }
+  }
+}
+```
+
+Restart TokenDash and its local server to apply the pair. It takes precedence
+over the environment for plan queries only. If either path is unavailable,
+TokenDash reports the failure without trying another login or CLI. Remove
+`quota` and restart to restore automatic discovery.
 
 ## How costs are estimated
 

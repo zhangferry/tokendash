@@ -1,12 +1,17 @@
 import { useI18n } from '../../client/i18n/I18nProvider.js';
-import type { QuotaProviderStatus, QuotaSnapshot, QuotaWindow } from '../../server/quota/types.js';
+import type { QuotaProviderStatus, QuotaWindow } from '../../server/quota/types.js';
 import type { TranslationKey } from '../../client/i18n/en.js';
+import type { PopoverData } from '../usePopoverData.js';
 import { formatResetCountdown } from '../format.js';
 import { WarningIcon } from './icons.js';
 
-interface CodingPlanSectionProps {
-  quotas: QuotaSnapshot[];
-}
+type CodingPlanSectionProps = Pick<PopoverData, 'quotas' | 'quotaLoadState'>;
+
+const EMPTY_MESSAGES = {
+  loading: 'common.loading',
+  loaded: 'popover.plan.empty',
+  failed: 'popover.plan.loadFailed',
+} as const;
 
 type Tag = string | TranslationKey;
 
@@ -77,8 +82,8 @@ function WindowChip({ window }: { window: QuotaWindow }) {
   );
 }
 
-export function CodingPlanSection({ quotas }: CodingPlanSectionProps) {
-  const { t } = useI18n();
+export function CodingPlanSection({ quotas, quotaLoadState }: CodingPlanSectionProps) {
+  const { t, locale } = useI18n();
   return (
     <div className="section" style={{ paddingBottom: 10 }}>
       <div className="section-head">
@@ -86,11 +91,13 @@ export function CodingPlanSection({ quotas }: CodingPlanSectionProps) {
       </div>
 
       {quotas.length === 0 ? (
-        <div className="empty">{t('popover.plan.empty')}</div>
+        <div className="empty" role="status">{t(EMPTY_MESSAGES[quotaLoadState])}</div>
       ) : (
         <div className="quota-list">
           {quotas.map((quota) => {
             const windows = quota.windows.filter((window) => !isMcpWindow(window));
+            const retained = windows.length > 0 && quota.freshness === 'stale';
+            const error = quotaLoadState === 'failed' ? t('popover.plan.loadFailed') : statusMessage(quota.status, t);
             const groups = quota.provider === 'antigravity'
               ? [...windows.reduce((groups, window) => {
                 const name = window.modelName ?? 'Models';
@@ -103,10 +110,19 @@ export function CodingPlanSection({ quotas }: CodingPlanSectionProps) {
                 <div className="quota-title">
                   <span className="quota-name">{quota.displayName}</span>
                   {quota.planName ? <span className="quota-plan">{quota.planName}</span> : null}
-                  {quota.freshness === 'stale' ? <span className="quota-stale">{t('popover.plan.stale')}</span> : null}
                 </div>
 
-                {quota.status.state === 'ok' && windows.length > 0 ? (
+                {retained && (
+                  <div className="quota-status" title={error}>
+                    <span className="warn"><WarningIcon size={9} /></span>
+                    {t('popover.plan.refreshFailed', {
+                      time: new Date(quota.fetchedAt).toLocaleString(locale, {
+                        month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+                      }),
+                    })}
+                  </div>
+                )}
+                {windows.length > 0 && (quota.status.state === 'ok' || retained) ? (
                   <div>
                     {groups.map(([name, group]) => <div className="quota-window-group" key={name}>
                       {/* The Gemini group is Antigravity's own default; label only the alternative model family. */}
@@ -121,7 +137,7 @@ export function CodingPlanSection({ quotas }: CodingPlanSectionProps) {
                     <span className="warn">
                       <WarningIcon size={9} />
                     </span>
-                    <span>{statusMessage(quota.status, t)}</span>
+                    <span>{error}</span>
                   </div>
                 ) : (
                   <div className="quota-status">{t('popover.plan.noLimits')}</div>

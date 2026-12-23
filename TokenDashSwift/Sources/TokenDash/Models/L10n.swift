@@ -76,7 +76,7 @@ enum L10n {
              validationRejected, validationRateLimited, validationTimedOut, validationUnavailable,
              validationMalformed, validationFailed, hintGlm, hintKimi, hintMiniMax
         // Coding plan table
-        case unavailable, resetsSoon, resetsCountdown, resetsAt
+        case unavailable, resetsSoon, resetsCountdown, resetsAt, quotaRefreshFailed
         // Popover / header
         case updatedTime, tokensToday, costToday, tokensAmount, quotaUnavailable
         case usageHistory, historyDays, historyWeeks, dailyBars, calendarHeatmap, historyTotal,
@@ -166,6 +166,7 @@ enum L10n {
         .usageHistory: "History", .historyDays: "30 days", .historyWeeks: "20 weeks",
         .dailyBars: "30-day bar chart", .calendarHeatmap: "20-week heatmap",
         .historyTotal: "Total %@", .historyCost: "Cost", .dailyAverage: "%@/day",
+        .quotaRefreshFailed: "Refresh failed · Last updated %@",
         .quotaUsage: "%@ used · %@ remaining", .unlimitedQuota: "Unlimited",
         .missingHistoryPrices: "Showing tokens because some days have incomplete pricing.",
         .loadingUsageData: "Loading usage data…", .noHistoryYet: "No history yet.", .todayAt: "Today · %@",
@@ -244,6 +245,7 @@ enum L10n {
         .usageHistory: "用量历史", .historyDays: "近 30 天", .historyWeeks: "近 20 周",
         .dailyBars: "近 30 天柱状图", .calendarHeatmap: "近 20 周热力图",
         .historyTotal: "合计 %@", .historyCost: "费用", .dailyAverage: "日均 %@",
+        .quotaRefreshFailed: "更新失败 · 上次成功更新 %@",
         .quotaUsage: "已用 %@ · 剩余 %@", .unlimitedQuota: "不限量",
         .missingHistoryPrices: "部分日期的价格不完整，历史图按 Token 数量展示。",
         .loadingUsageData: "正在加载用量数据…", .noHistoryYet: "暂无历史记录。", .todayAt: "今天 · %@",

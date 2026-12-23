@@ -109,6 +109,24 @@ final class BadgeUpdaterModeTests: XCTestCase {
         XCTAssertEqual(state.quotas.first?.windows.first?.usedPercent, 32)
     }
 
+    func testMissingCliKeepsStaleAntigravityLimitsButHidesUnconfiguredEmptyProviders() async {
+        let state = AppState()
+        let status = QuotaProviderStatus(state: "not_configured", message: "CLI unavailable", category: nil)
+        let retained = QuotaSnapshot(provider: "antigravity", displayName: "Antigravity", planName: nil,
+                                     fetchedAt: "2026-12-02T01:00:00.000Z", freshness: "stale",
+                                     windows: testPlan.windows, status: status)
+        let empty = QuotaSnapshot(provider: "kimi", displayName: "Kimi", planName: nil,
+                                  fetchedAt: retained.fetchedAt, freshness: "stale", windows: [], status: status)
+        let client = MockAPIClient(quotaResponse: QuotaResponse(providers: [retained, empty]))
+        let updater = BadgeUpdater(state: state, client: client)
+        await updater.performFullUpdate(forceRefresh: false, forceQuota: true)
+        XCTAssertEqual(state.quotas.map(\.provider), ["antigravity"])
+        let section = CodingPlanSection(quotas: state.quotas)
+        XCTAssertEqual(section.rows.first?.windows.first?.usedPercent, 32)
+        XCTAssertEqual(section.rows.first?.lastSuccess, ISO8601DateFormatter().date(from: "2026-12-02T01:00:00Z"))
+        XCTAssertEqual(section.rows.first?.status?.state, "not_configured")
+    }
+
     private var testPlan: QuotaSnapshot {
         let window = QuotaWindow(id: "monthly", label: "30-Day", usedPercent: 32, remainingPercent: 68,
                                  used: nil, limit: nil, durationMins: 43200, resetsAt: nil, isUnlimited: nil, modelName: nil)

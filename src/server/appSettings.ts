@@ -21,6 +21,9 @@ export interface AppSettings {
   language?: AppLanguage;
   codex: {
     customDataPaths: string[];
+    // Local file only. Preserve incomplete pins on unrelated writes.
+    // The Codex adapter validates this value before using it.
+    quota?: unknown;
   };
 }
 
@@ -52,10 +55,12 @@ export function normalizeLocalDataPath(value: string): string | null {
 }
 
 /** Normalize and de-duplicate persisted path lists while preserving user order. */
-export function normalizeDataPathList(paths: string[]): string[] {
+export function normalizeDataPathList(paths: unknown): string[] {
+  if (!Array.isArray(paths)) return [];
   const seen = new Set<string>();
   const result: string[] = [];
   for (const rawPath of paths) {
+    if (typeof rawPath !== 'string') continue;
     const normalized = normalizeLocalDataPath(rawPath);
     if (!normalized || seen.has(normalized)) continue;
     seen.add(normalized);
@@ -77,6 +82,7 @@ export function readAppSettings(): AppSettings {
       language: normalizeAppLanguage(raw.language),
       codex: {
         customDataPaths: normalizeDataPathList(raw.codex?.customDataPaths ?? []),
+        quota: raw.codex?.quota,
       },
     };
   } catch {
@@ -92,6 +98,7 @@ export function writeAppSettings(settings: AppSettings): AppSettings {
     language: normalizeAppLanguage(settings.language),
     codex: {
       customDataPaths: normalizeDataPathList(settings.codex.customDataPaths),
+      quota: settings.codex.quota,
     },
   };
   const path = settingsFilePath();
@@ -111,10 +118,9 @@ setPricingExchangeRate(readAppSettings().billing?.exchangeRate ?? 6);
 
 /** Replace the custom Codex-compatible data paths stored in TokenDash settings. */
 export function updateCodexCustomDataPaths(paths: string[]): AppSettings {
+  const settings = readAppSettings();
   return writeAppSettings({
-    ...readAppSettings(),
-    codex: {
-      customDataPaths: paths,
-    },
+    ...settings,
+    codex: { ...settings.codex, customDataPaths: paths },
   });
 }

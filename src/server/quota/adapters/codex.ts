@@ -1,12 +1,14 @@
-import { existsSync, readdirSync, accessSync, constants } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, readdirSync, accessSync, constants, statSync } from 'node:fs';
+import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { z } from 'zod';
 import type { QuotaSnapshot, QuotaWindow } from '../types.js';
 import type { QuotaAdapter } from '../adapter.js';
 import { QuotaError, baseSnapshot } from '../adapter.js';
 import { unixToIso, windowFromPercent } from '../helpers.js';
-import { getCodexHomes } from '../../codexDataSources.js';
+import { readAppSettings } from '../../appSettings.js';
+import { getOfficialCodexDataPaths } from '../../codexDataSources.js';
 
 /**
  * OpenAI Codex adapter.
@@ -35,10 +37,27 @@ export interface CodexRateLimitsResult {
 
 type CodexRateLimitTier = NonNullable<CodexRateLimit['primary']>;
 
-function codexHome(): string {
-  return getCodexHomes().find(home => existsSync(join(home, 'auth.json')))
-    || process.env.CODEX_HOME
-    || join(homedir(), '.codex');
+// Read the account and CLI together at daemon startup. The quota cache lives
+// for the same lifetime and must never carry one account's limits to another.
+const localQuota = readAppSettings().codex.quota;
+const pinned = localQuota === undefined ? undefined
+  : z.object({ home: z.string(), binary: z.string() }).safeParse(localQuota);
+
+function resolveCodexProfile(): { home: string; binary: string } | QuotaError {
+  if (pinned && !pinned.success) {
+    return new QuotaError({ state: 'upstream_unavailable', message: 'Set both Codex quota home and binary' });
+  }
+  // Extra transcript roots may belong to other clients with incompatible DBs.
+  const homes = pinned ? [pinned.data.home] : getOfficialCodexDataPaths();
+  const home = homes.find(path => isAbsolute(path) && existsSync(join(path, 'auth.json')));
+  if (!home) {
+    return new QuotaError({ state: 'auth_failed', message: 'Codex login not found in the selected home' });
+  }
+  const binary = pinned ? pinned.data.binary : resolveCodexBinary();
+  if (!binary || (pinned && (!isAbsolute(binary) || !defaultIsExecutable(binary)))) {
+    return new QuotaError({ state: 'upstream_unavailable', message: 'Codex CLI unavailable' });
+  }
+  return { home, binary };
 }
 
 export const codexAdapter: QuotaAdapter = {
@@ -52,10 +71,8 @@ export const codexAdapter: QuotaAdapter = {
   fetchTimeoutMs: 30_000,
 
   async isConfigured(): Promise<boolean> {
-    // Only surface Codex when the official login file and a runnable official
-    // CLI are both present. Finder-launched apps have a minimal PATH, so binary
-    // discovery must not rely on `which codex`.
-    return existsSync(join(codexHome(), 'auth.json')) && resolveCodexBinary() !== null;
+    // Show configuration errors for an explicit pair even if a path disappears.
+    return !!pinned || !(resolveCodexProfile() instanceof QuotaError);
   },
 
   async fetch(): Promise<QuotaSnapshot> {
@@ -135,15 +152,14 @@ function capitalize(s: string): string {
 // --- JSON-RPC over the codex app-server ---
 
 async function queryRateLimits(): Promise<CodexRateLimitsResult> {
-  const codexBinary = resolveCodexBinary();
-  if (!codexBinary) {
-    throw new QuotaError({ state: 'not_configured', message: 'official Codex CLI not found' });
-  }
+  const profile = resolveCodexProfile();
+  if (profile instanceof QuotaError) throw profile;
+  const { home, binary: codexBinary } = profile;
   const binaryDir = dirname(codexBinary);
-  const childPath = [binaryDir, process.env.PATH].filter(Boolean).join(':');
+  const childPath = [binaryDir, process.env.PATH].filter(Boolean).join(delimiter);
   const proc = spawn(codexBinary, codexAppServerArgs(), {
     stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, CODEX_HOME: codexHome(), PATH: childPath },
+    env: { ...process.env, CODEX_HOME: home, PATH: childPath },
   });
   const client = new JsonRpcClient(proc);
   try {
@@ -173,12 +189,14 @@ export function codexAppServerArgs(): string[] {
 function toQuotaError(err: unknown): QuotaError {
   const msg = err instanceof Error ? err.message : String(err);
   if (/not found|ENOENT|spawn/i.test(msg)) {
-    return new QuotaError({ state: 'not_configured', message: 'codex app-server unavailable' });
+    // Discovery already selected a profile. A failed launch must keep its
+    // plan visible, even when an executable wrapper has a missing interpreter.
+    return new QuotaError({ state: 'upstream_unavailable', message: 'codex app-server unavailable' });
   }
   if (/401|403|unauthor|auth/i.test(msg)) {
     return new QuotaError({ state: 'auth_failed', message: 'codex session not authenticated' });
   }
-  return new QuotaError({ state: 'upstream_unavailable', message: msg.slice(0, 200) });
+  return new QuotaError({ state: 'upstream_unavailable', message: 'Codex quota query failed' });
 }
 
 /** Minimal line-delimited JSON-RPC 2.0 client over a child process stdio. */
@@ -257,7 +275,7 @@ interface CodexBinaryResolutionOptions {
 /**
  * Resolve Codex independently of the launch environment. Finder-launched apps
  * normally receive only /usr/bin:/bin:/usr/sbin:/sbin, while Codex is commonly
- * installed in Codex.app, Homebrew, Volta, or an NVM version directory.
+ * bundled with ChatGPT or Codex, or installed via Homebrew, Volta, or NVM.
  */
 export function resolveCodexBinary(options: CodexBinaryResolutionOptions = {}): string | null {
   const home = options.home ?? homedir();
@@ -267,10 +285,18 @@ export function resolveCodexBinary(options: CodexBinaryResolutionOptions = {}): 
   const nvmRoot = join(home, '.nvm', 'versions', 'node');
   const nvmVersions = options.nvmVersions ?? readDirectoryNames(nvmRoot);
 
+  // Prefer the desktop runtime over a separately installed CLI: the two
+  // versions may have different migrations for the same account database.
+  const appResources = ['/Applications', join(home, 'Applications')].flatMap(root =>
+    ['Codex.app', 'ChatGPT.app'].map(app => join(root, app, 'Contents', 'Resources')),
+  );
   const candidates = [
     explicitBinary,
-    '/Applications/Codex.app/Contents/Resources/codex',
-    join(home, 'Applications', 'Codex.app', 'Contents', 'Resources', 'codex'),
+    ...appResources.flatMap(resources => [
+      join(resources, 'codex-cli', 'bin', 'codex'),
+      join(resources, 'codex-cli', 'CodexCLI.app', 'Contents', 'MacOS', 'codex'),
+      join(resources, 'codex'),
+    ]),
     '/opt/homebrew/bin/codex',
     '/usr/local/bin/codex',
     join(home, '.local', 'bin', 'codex'),
@@ -279,7 +305,7 @@ export function resolveCodexBinary(options: CodexBinaryResolutionOptions = {}): 
     ...nvmVersions
       .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
       .map((version) => join(nvmRoot, version, 'bin', 'codex')),
-    ...path.split(':').filter(Boolean).map((directory) => join(directory, 'codex')),
+    ...path.split(delimiter).filter(Boolean).map((directory) => join(directory, 'codex')),
   ];
 
   for (const candidate of candidates) {
@@ -291,7 +317,7 @@ export function resolveCodexBinary(options: CodexBinaryResolutionOptions = {}): 
 function defaultIsExecutable(candidate: string): boolean {
   try {
     accessSync(candidate, constants.X_OK);
-    return true;
+    return statSync(candidate).isFile();
   } catch {
     return false;
   }

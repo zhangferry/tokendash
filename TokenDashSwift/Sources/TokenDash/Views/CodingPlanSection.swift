@@ -22,6 +22,7 @@ struct CodingPlanSection: View {
     private static let columnGap: CGFloat = 13
     private static let headerHeight: CGFloat = 34
     private static let lineHeight: CGFloat = 34
+    private static let warningHeight: CGFloat = 18
     private static let bottomInset: CGFloat = 6
 
     enum Line {
@@ -36,6 +37,7 @@ struct CodingPlanSection: View {
         let plan: String?
         let isSecondary: Bool
         let stale: Bool
+        let lastSuccess: Date?
         let windows: [QuotaWindow]
         let status: QuotaProviderStatus?
 
@@ -61,7 +63,9 @@ struct CodingPlanSection: View {
         guard !rows.isEmpty else { return 0 }
         // A provider with a status message and no windows still has one line.
         let count = rows.reduce(0) { $0 + max(1, $1.lines.count) }
-        return Self.headerHeight + CGFloat(count) * Self.lineHeight + Self.bottomInset
+        let warnings = rows.filter { $0.lastSuccess != nil }.count
+        return Self.headerHeight + CGFloat(count) * Self.lineHeight
+            + CGFloat(warnings) * Self.warningHeight + Self.bottomInset
     }
 
     private var chinese: Bool { L10n.language == .zhHans }
@@ -87,7 +91,7 @@ struct CodingPlanSection: View {
     // MARK: - Provider grouping
 
     private static func providerRows(_ quota: QuotaSnapshot) -> [Row] {
-        guard quota.status.state != "not_configured" else { return [] }
+        guard quota.shouldDisplayPlan else { return [] }
         let title = quota.displayName.replacingOccurrences(
             of: #"(?i)\s*coding plan$"#, with: "", options: .regularExpression)
         let status = quota.status.state == "ok" ? nil : quota.status
@@ -95,9 +99,10 @@ struct CodingPlanSection: View {
         guard !shown.isEmpty else {
             guard let status else { return [] }
             return [Row(id: quota.provider, provider: quota.provider, title: title, plan: quota.planName,
-                        isSecondary: false, stale: false, windows: [], status: status)]
+                        isSecondary: false, stale: false, lastSuccess: nil, windows: [], status: status)]
         }
 
+        let stale = quota.freshness == "stale" || status != nil
         let groups = Dictionary(grouping: shown) { family(of: $0, provider: quota.provider) }
         // Empty key means the provider-wide quota, always above the model families.
         return groups.keys.sorted().enumerated().map { index, family in
@@ -108,7 +113,7 @@ struct CodingPlanSection: View {
             }
             return Row(id: "\(quota.provider)#\(family)", provider: quota.provider, title: label,
                        plan: lead ? quota.planName : nil, isSecondary: !lead,
-                       stale: quota.freshness == "stale" || status != nil,
+                       stale: stale, lastSuccess: lead && stale ? parseISO(quota.fetchedAt) : nil,
                        windows: windows, status: status)
         }
     }
@@ -179,6 +184,15 @@ struct CodingPlanSection: View {
                 .help(statusMessage(status))
         } else {
             VStack(spacing: 0) {
+                if let date = row.lastSuccess {
+                    let time = uiDateFormatter(pattern: "MMM d, HH:mm", template: "MMMdHm").string(from: date)
+                    Text(L10n.t(.quotaRefreshFailed, time))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.cachedColor)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(height: Self.warningHeight)
+                        .help(row.status.map(statusMessage) ?? L10n.t(.stale))
+                }
                 ForEach(Array(row.lines.enumerated()), id: \.offset) { index, line in
                     HStack(spacing: Self.columnGap) {
                         HStack(spacing: 0) {

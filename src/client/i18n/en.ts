@@ -432,8 +432,9 @@ export const en = {
 
   'popover.plan.title': 'Coding Plan',
   'popover.plan.empty': 'No coding plan configured.',
+  'popover.plan.loadFailed': 'Could not load coding plans. Refresh to retry.',
   'popover.plan.noLimits': 'No active limits reported.',
-  'popover.plan.stale': 'stale',
+  'popover.plan.refreshFailed': 'Refresh failed · Last updated {time}',
   'popover.plan.window.now': 'Now',
   'popover.plan.status.authFailed': 'Authentication failed — check credentials',
   'popover.plan.status.upstreamUnavailable': 'Provider unavailable right now',

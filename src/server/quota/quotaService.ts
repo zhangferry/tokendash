@@ -163,15 +163,12 @@ export class QuotaService {
   }
 
   private handleFailure(adapter: QuotaAdapter, err: unknown): QuotaSnapshot {
-    const status = statusForError(err, this.fetchTimeoutMs);
+    const status = statusForError(err, timeoutForAdapter(adapter, this.fetchTimeoutMs));
 
-    // Retain the last good snapshot as a normal cached result. Coding-plan
-    // cards should degrade like a dashboard, not flash "stale" or an error
-    // whenever one upstream request misses.
+    // Retain the last successful timestamp and windows, never its success status.
     const stale = this.cache.getStale(adapter.provider);
-    if (stale) {
-      return { ...stale, freshness: 'cached', status: { state: 'ok' } };
-    }
+    if (stale) return { ...stale, status };
+
     // No prior data — surface the structured error so the user can act on it.
     return {
       provider: adapter.provider,

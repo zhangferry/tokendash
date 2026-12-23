@@ -28,6 +28,7 @@ export interface PopoverData {
   buckets: TimeBucket[];
   realtimeBuckets: TimeBucket[];
   quotas: QuotaSnapshot[];
+  quotaLoadState: 'loading' | 'loaded' | 'failed';
   refreshNow: () => void;
 }
 
@@ -190,11 +191,13 @@ export function usePopoverData(settings: DesktopSettings, range: HourlyRange, vi
   const [buckets, setBuckets] = useState<TimeBucket[]>([]);
   const [realtimeBuckets, setRealtimeBuckets] = useState<TimeBucket[]>([]);
   const [quotas, setQuotas] = useState<QuotaSnapshot[]>([]);
+  const [quotaLoadState, setQuotaLoadState] = useState<PopoverData['quotaLoadState']>('loading');
 
   const agentsRef = useRef<string[]>([]);
   const alertedRef = useRef<Set<string>>(new Set());
   const lastUpdateRef = useRef<number | null>(null);
   const inFlightRef = useRef(false);
+  const quotaGeneration = useRef(0);
   const settingsRef = useRef(settings);
   const rangeRef = useRef(range);
   const languageRef = useRef(language);
@@ -233,14 +236,21 @@ export function usePopoverData(settings: DesktopSettings, range: HourlyRange, vi
     }
 
     // Quota never blocks the detail paint; upstream calls can take seconds.
+    const generation = ++quotaGeneration.current;
     try {
       const response = await getQuota(forceQuota);
+      if (generation !== quotaGeneration.current) return;
       setQuotas(response.providers);
+      setQuotaLoadState('loaded');
       for (const message of evaluateLowQuota(response.providers, settingsRef.current, alertedRef.current, languageRef.current)) {
         void notify(message.title, message.body).catch(() => undefined);
       }
     } catch {
-      // Quota is optional detail: a failing provider or route keeps the last view.
+      if (generation !== quotaGeneration.current) return;
+      setQuotaLoadState('failed');
+      setQuotas(previous => previous.map(quota => ({
+        ...quota, freshness: 'stale', status: { state: 'upstream_unavailable' },
+      })));
     }
   }, []);
 
@@ -302,6 +312,7 @@ export function usePopoverData(settings: DesktopSettings, range: HourlyRange, vi
     buckets,
     realtimeBuckets,
     quotas,
+    quotaLoadState,
     refreshNow,
   };
 }

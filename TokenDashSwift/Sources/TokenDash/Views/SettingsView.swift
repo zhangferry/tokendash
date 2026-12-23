@@ -129,11 +129,9 @@ struct SettingsView: View {
                         .controlSize(.small)
                 }
                 SettingsRow(icon: "network", title: L10n.t(.sshDevices), showDivider: false) {
-                    Button {
+                    Button(L10n.t(.configure)) {
                         guard let url = dashboardURL(port: state.daemonPort, fragment: "ssh-devices") else { return }
                         NSWorkspace.shared.open(url)
-                    } label: {
-                        Label(L10n.t(.configure), systemImage: "arrow.up.right")
                     }
                     .font(.system(size: 11, weight: .medium))
                     .controlSize(.small)

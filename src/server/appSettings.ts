@@ -14,11 +14,6 @@ export const sshHost = z.string().trim().max(255)
 export const MAX_SSH_DEVICES = 8;
 const sshDevices = z.array(z.object({ host: sshHost, enabled: z.boolean() })).max(MAX_SSH_DEVICES);
 
-// Local file only. Never accept an executable path from a settings API request.
-// Keep an invalid pin distinct from no pin so it cannot select another account.
-const codexQuota = z.object({ home: z.string(), binary: z.string() })
-  .catch({ home: '', binary: '' }).optional();
-
 export interface AppSettings {
   sshDevices?: z.infer<typeof sshDevices>;
   billing?: { exchangeRate: number };
@@ -26,7 +21,9 @@ export interface AppSettings {
   language?: AppLanguage;
   codex: {
     customDataPaths: string[];
-    quota?: z.infer<typeof codexQuota>;
+    // Local file only. Preserve incomplete pins on unrelated writes.
+    // The Codex adapter validates this value before using it.
+    quota?: unknown;
   };
 }
 
@@ -58,10 +55,12 @@ export function normalizeLocalDataPath(value: string): string | null {
 }
 
 /** Normalize and de-duplicate persisted path lists while preserving user order. */
-export function normalizeDataPathList(paths: string[]): string[] {
+export function normalizeDataPathList(paths: unknown): string[] {
+  if (!Array.isArray(paths)) return [];
   const seen = new Set<string>();
   const result: string[] = [];
   for (const rawPath of paths) {
+    if (typeof rawPath !== 'string') continue;
     const normalized = normalizeLocalDataPath(rawPath);
     if (!normalized || seen.has(normalized)) continue;
     seen.add(normalized);
@@ -83,7 +82,7 @@ export function readAppSettings(): AppSettings {
       language: normalizeAppLanguage(raw.language),
       codex: {
         customDataPaths: normalizeDataPathList(raw.codex?.customDataPaths ?? []),
-        quota: codexQuota.parse(raw.codex?.quota),
+        quota: raw.codex?.quota,
       },
     };
   } catch {

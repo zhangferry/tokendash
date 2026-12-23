@@ -194,7 +194,7 @@ export function App() {
           <ActivityChart base={data.buckets} realtime={data.realtimeBuckets} range={range} onRangeChange={changeRange} />
           <UsageSection summary={summary} models={data.models} />
           <TrendSection trend={data.trend} />
-          <CodingPlanSection quotas={data.quotas} />
+          <CodingPlanSection quotas={data.quotas} quotaLoadState={data.quotaLoadState} />
         </>
       )}
 

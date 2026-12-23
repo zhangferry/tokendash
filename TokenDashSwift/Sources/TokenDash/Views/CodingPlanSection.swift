@@ -91,7 +91,7 @@ struct CodingPlanSection: View {
     // MARK: - Provider grouping
 
     private static func providerRows(_ quota: QuotaSnapshot) -> [Row] {
-        guard quota.status.state != "not_configured" else { return [] }
+        guard quota.shouldDisplayPlan else { return [] }
         let title = quota.displayName.replacingOccurrences(
             of: #"(?i)\s*coding plan$"#, with: "", options: .regularExpression)
         let status = quota.status.state == "ok" ? nil : quota.status

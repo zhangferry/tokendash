@@ -609,7 +609,7 @@ import AppKit
         // A successful response is the current configuration, including when empty.
         // Preserve last-known limits only for a provider reporting a transient error.
         incoming.compactMap { snapshot in
-            guard snapshot.status.state != "not_configured" else { return nil }
+            guard snapshot.shouldDisplayPlan else { return nil }
             guard snapshot.windows.isEmpty, snapshot.status.state != "ok",
                   let old = previous.first(where: { $0.provider == snapshot.provider && !$0.windows.isEmpty })
             else { return snapshot }

@@ -420,6 +420,7 @@ export const zhCN: Record<TranslationKey, string> = {
 
   'popover.plan.title': '编程套餐',
   'popover.plan.empty': '尚未配置编程套餐。',
+  'popover.plan.loadFailed': '编程套餐加载失败，请刷新重试。',
   'popover.plan.noLimits': '未报告生效中的额度。',
   'popover.plan.refreshFailed': '更新失败 · 上次成功更新 {time}',
   'popover.plan.window.now': '当前',

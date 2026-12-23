@@ -3,6 +3,44 @@ import { mockApiRoutes } from './fixtures.js';
 
 test.use({ timezoneId: 'Asia/Shanghai' });
 
+test('a failed first quota request is distinct from a successful empty response', async ({ page }) => {
+  await mockApiRoutes(page, { agents: ['codex'] });
+  let offline = true;
+  await page.route('**/api/quota*', route => offline
+    ? route.fulfill({ status: 503 })
+    : route.fulfill({ json: { providers: [] } }));
+  await page.goto('/menubar.html?lang=zh-CN');
+  const error = page.getByText('编程套餐加载失败，请刷新重试。');
+  const empty = page.getByText('尚未配置编程套餐。');
+  await expect(error).toBeVisible();
+  await expect(empty).not.toBeVisible();
+  offline = false;
+  await page.locator('.refresh-btn').click();
+  await expect(empty).toBeVisible();
+  await expect(error).not.toBeVisible();
+});
+
+test('a previous plan without windows reports a network failure and recovers', async ({ page }) => {
+  await mockApiRoutes(page, { agents: ['codex'] });
+  let offline = false;
+  await page.route('**/api/quota*', route => offline ? route.abort() : route.fulfill({ json: { providers: [{
+    provider: 'codex', displayName: 'OpenAI Codex', freshness: 'live',
+    fetchedAt: '2026-12-22T12:00:00Z', status: { state: 'ok' }, windows: [],
+  }] } }));
+  await page.goto('/menubar.html?lang=en');
+  const card = page.locator('.quota-card').filter({ hasText: 'OpenAI Codex' });
+  const refresh = page.locator('.refresh-btn');
+  await expect(card).toContainText('No active limits reported.');
+  offline = true;
+  await refresh.click();
+  await expect(card).toContainText('Could not load coding plans. Refresh to retry.');
+  await expect(card).not.toContainText('Last updated');
+  offline = false;
+  await refresh.click();
+  await expect(card).toContainText('No active limits reported.');
+  await expect(card).not.toContainText('Could not load coding plans.');
+});
+
 test('Codex retains the last successful limits visibly until a refresh succeeds', async ({ page }) => {
   await mockApiRoutes(page, { agents: ['codex'] });
   let mode: 'cached' | 'stale' | 'offline' | 'live' = 'cached';

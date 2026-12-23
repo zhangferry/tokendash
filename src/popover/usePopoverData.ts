@@ -28,6 +28,7 @@ export interface PopoverData {
   buckets: TimeBucket[];
   realtimeBuckets: TimeBucket[];
   quotas: QuotaSnapshot[];
+  quotaLoadState: 'loading' | 'loaded' | 'failed';
   refreshNow: () => void;
 }
 
@@ -190,6 +191,7 @@ export function usePopoverData(settings: DesktopSettings, range: HourlyRange, vi
   const [buckets, setBuckets] = useState<TimeBucket[]>([]);
   const [realtimeBuckets, setRealtimeBuckets] = useState<TimeBucket[]>([]);
   const [quotas, setQuotas] = useState<QuotaSnapshot[]>([]);
+  const [quotaLoadState, setQuotaLoadState] = useState<PopoverData['quotaLoadState']>('loading');
 
   const agentsRef = useRef<string[]>([]);
   const alertedRef = useRef<Set<string>>(new Set());
@@ -239,14 +241,16 @@ export function usePopoverData(settings: DesktopSettings, range: HourlyRange, vi
       const response = await getQuota(forceQuota);
       if (generation !== quotaGeneration.current) return;
       setQuotas(response.providers);
+      setQuotaLoadState('loaded');
       for (const message of evaluateLowQuota(response.providers, settingsRef.current, alertedRef.current, languageRef.current)) {
         void notify(message.title, message.body).catch(() => undefined);
       }
     } catch {
       if (generation !== quotaGeneration.current) return;
-      setQuotas(previous => previous.map(quota => quota.windows.length === 0 ? quota : {
+      setQuotaLoadState('failed');
+      setQuotas(previous => previous.map(quota => ({
         ...quota, freshness: 'stale', status: { state: 'upstream_unavailable' },
-      }));
+      })));
     }
   }, []);
 
@@ -308,6 +312,7 @@ export function usePopoverData(settings: DesktopSettings, range: HourlyRange, vi
     buckets,
     realtimeBuckets,
     quotas,
+    quotaLoadState,
     refreshNow,
   };
 }

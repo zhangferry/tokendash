@@ -2,6 +2,7 @@ import { existsSync, readdirSync, accessSync, constants, statSync } from 'node:f
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { z } from 'zod';
 import type { QuotaSnapshot, QuotaWindow } from '../types.js';
 import type { QuotaAdapter } from '../adapter.js';
 import { QuotaError, baseSnapshot } from '../adapter.js';
@@ -38,12 +39,25 @@ type CodexRateLimitTier = NonNullable<CodexRateLimit['primary']>;
 
 // Read the account and CLI together at daemon startup. The quota cache lives
 // for the same lifetime and must never carry one account's limits to another.
-const pinned = readAppSettings().codex.quota;
+const localQuota = readAppSettings().codex.quota;
+const pinned = localQuota === undefined ? undefined
+  : z.object({ home: z.string(), binary: z.string() }).safeParse(localQuota);
 
-function codexHome(): string | undefined {
+function resolveCodexProfile(): { home: string; binary: string } | QuotaError {
+  if (pinned && !pinned.success) {
+    return new QuotaError({ state: 'upstream_unavailable', message: 'Set both Codex quota home and binary' });
+  }
   // Extra transcript roots may belong to other clients with incompatible DBs.
-  const homes = pinned ? [pinned.home] : getOfficialCodexDataPaths();
-  return homes.find(home => isAbsolute(home) && existsSync(join(home, 'auth.json')));
+  const homes = pinned ? [pinned.data.home] : getOfficialCodexDataPaths();
+  const home = homes.find(path => isAbsolute(path) && existsSync(join(path, 'auth.json')));
+  if (!home) {
+    return new QuotaError({ state: 'auth_failed', message: 'Codex login not found in the selected home' });
+  }
+  const binary = pinned ? pinned.data.binary : resolveCodexBinary();
+  if (!binary || (pinned && (!isAbsolute(binary) || !defaultIsExecutable(binary)))) {
+    return new QuotaError({ state: 'upstream_unavailable', message: 'Codex CLI unavailable' });
+  }
+  return { home, binary };
 }
 
 export const codexAdapter: QuotaAdapter = {
@@ -58,7 +72,7 @@ export const codexAdapter: QuotaAdapter = {
 
   async isConfigured(): Promise<boolean> {
     // Show configuration errors for an explicit pair even if a path disappears.
-    return !!pinned || (!!codexHome() && resolveCodexBinary() !== null);
+    return !!pinned || !(resolveCodexProfile() instanceof QuotaError);
   },
 
   async fetch(): Promise<QuotaSnapshot> {
@@ -138,14 +152,9 @@ function capitalize(s: string): string {
 // --- JSON-RPC over the codex app-server ---
 
 async function queryRateLimits(): Promise<CodexRateLimitsResult> {
-  const home = codexHome();
-  if (!home) {
-    throw new QuotaError({ state: 'auth_failed', message: 'Codex login not found in the selected home' });
-  }
-  const codexBinary = pinned ? pinned.binary : resolveCodexBinary();
-  if (!codexBinary || (pinned && (!isAbsolute(codexBinary) || !defaultIsExecutable(codexBinary)))) {
-    throw new QuotaError({ state: 'upstream_unavailable', message: 'Codex CLI unavailable' });
-  }
+  const profile = resolveCodexProfile();
+  if (profile instanceof QuotaError) throw profile;
+  const { home, binary: codexBinary } = profile;
   const binaryDir = dirname(codexBinary);
   const childPath = [binaryDir, process.env.PATH].filter(Boolean).join(delimiter);
   const proc = spawn(codexBinary, codexAppServerArgs(), {

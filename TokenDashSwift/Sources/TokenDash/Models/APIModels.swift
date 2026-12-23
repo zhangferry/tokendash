@@ -118,6 +118,10 @@ struct QuotaSnapshot: Codable, Identifiable {
     let status: QuotaProviderStatus
     var id: String { provider }
 
+    var shouldDisplayPlan: Bool {
+        status.state != "not_configured" || (freshness == "stale" && !windows.isEmpty)
+    }
+
     func stale(status: QuotaProviderStatus? = nil) -> QuotaSnapshot {
         QuotaSnapshot(provider: provider, displayName: displayName, planName: planName,
                       fetchedAt: fetchedAt, freshness: "stale", windows: windows, status: status ?? self.status)

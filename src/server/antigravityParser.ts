@@ -8,6 +8,7 @@ import { isPriceable, modelCostWithFallback } from '../shared/modelPricing.js';
 import { openSqliteReader } from './sqliteReader.js';
 import { antigravityFingerprint, scanAntigravitySources, type AntigravitySource } from './antigravityDataSources.js';
 import { parseAntigravityMetadata, usageSignature, type AntigravityUsage } from './antigravityProto.js';
+import { DEFAULT_TZ, getBucketKey, getDateKey } from './usageTime.js';
 
 export { isAntigravityAccessible } from './antigravityDataSources.js';
 interface UsageEvent extends AntigravityUsage {
@@ -21,7 +22,6 @@ interface UsageEvent extends AntigravityUsage {
 }
 interface Snapshot { fingerprint?: string; events: UsageEvent[]; errors: SourceError[]; notes: string[]; root: string; discoveryRoot?: string }
 const snapshots = new Map<string, Snapshot>();
-const DEFAULT_TZ = 'Asia/Shanghai';
 const MINUTES: Record<BlockGranularity, number> = { hour: 60, '15m': 15, '5m': 5, '1m': 1 };
 const issue = (message: string): SourceError => ({ agent: 'antigravity', message });
 export function clearAntigravityCache(): void { for (const snapshot of snapshots.values()) snapshot.fingerprint = undefined; }
@@ -242,13 +242,6 @@ function add(acc: Acc, event: PricedEvent): void {
   for (const key of ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'totalTokens', 'cost'] as const) acc[key] += event[key];
   acc.costAvailable &&= event.costAvailable; acc.entries++;
 }
-const formatters = new Map<string, Intl.DateTimeFormat>();
-function dateKey(timestamp: string, timezone: string): string {
-  let formatter = formatters.get(timezone);
-  if (!formatter) { formatter = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); formatters.set(timezone, formatter); }
-  const parts = formatter.formatToParts(new Date(timestamp)); const value = (name: string) => parts.find(part => part.type === name)!.value;
-  return `${value('year')}-${value('month')}-${value('day')} ${value('hour')}:${value('minute')}`;
-}
 function group(events: PricedEvent[], key: (event: PricedEvent) => string): Map<string, Bucket> {
   const buckets = new Map<string, Bucket>();
   for (const event of events) {
@@ -260,7 +253,7 @@ function group(events: PricedEvent[], key: (event: PricedEvent) => string): Map<
   return buckets;
 }
 function dailyRows(events: PricedEvent[], timezone: string): DailyEntry[] {
-  return [...group(events, event => dateKey(event.timestamp, timezone).slice(0, 10))].sort(([a], [b]) => a.localeCompare(b)).map(([date, bucket]) => {
+  return [...group(events, event => getDateKey(event.timestamp, timezone))].sort(([a], [b]) => a.localeCompare(b)).map(([date, bucket]) => {
     const acc = bucket.acc;
     const modelBreakdowns: ModelBreakdown[] = [...bucket.models].map(([modelName, model]) => ({ modelName, inputTokens: model.inputTokens, outputTokens: model.outputTokens,
       cacheCreationTokens: model.cacheWriteTokens, cacheReadTokens: model.cacheReadTokens, totalTokens: model.totalTokens, cost: model.cost, costAvailable: model.costAvailable, estimatedTokens: 0 }));
@@ -281,10 +274,12 @@ export function getProjectsResponse(options?: { timezone?: string; force?: boole
 }
 export function getBlocksResponse(options?: { project?: string | null; timezone?: string; granularity?: BlockGranularity; force?: boolean }): BlocksResponse {
   const parsed = parseAntigravityUsage(options); const timezone = options?.timezone ?? DEFAULT_TZ; const granularity = options?.granularity ?? 'hour'; const minutes = MINUTES[granularity];
-  const events = price(parsed.events).filter(event => (!options?.project || event.project === options.project) && (granularity !== '1m' || Date.parse(event.timestamp) >= Date.now() - 15 * 60_000));
-  return { blocks: [...group(events, event => {
-    const key = dateKey(event.timestamp, timezone); return key.slice(0, 14) + String(Math.floor(Number(key.slice(14)) / minutes) * minutes).padStart(2, '0');
-  })].sort(([a], [b]) => a.localeCompare(b)).map(([key, { acc, models }]) => ({
+  const windowStartMs = granularity === '1m' ? Date.now() - 15 * 60_000 : undefined;
+  const events = price(parsed.events).filter(event =>
+    (!options?.project || event.project === options.project) &&
+    (windowStartMs === undefined || Date.parse(event.timestamp) >= windowStartMs));
+  const grouped = group(events, event => getBucketKey(event.timestamp, timezone, minutes));
+  return { blocks: [...grouped].sort(([a], [b]) => a.localeCompare(b)).map(([key, { acc, models }]) => ({
     id: `antigravity-${granularity}-${key}`, startTime: key.replace(' ', 'T') + ':00',
     endTime: key.slice(0, 14).replace(' ', 'T') + String(Number(key.slice(14)) + minutes - 1).padStart(2, '0') + ':59',
     actualEndTime: null, isActive: false, isGap: false, entries: acc.entries, tokenCounts: { inputTokens: acc.inputTokens, outputTokens: acc.outputTokens,

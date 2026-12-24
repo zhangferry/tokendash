@@ -121,11 +121,11 @@ describe('Antigravity HTTP integration', () => {
     expect((await get('/daily?agent=antigravity&refresh=1')).totals.totalTokens).toBe(162);
   });
 
-  it('automatically includes T3 Code usage and places its UTC event in the 17:00 Shanghai bucket', async () => {
+  it('automatically includes T3 Code usage and places its UTC event in the 17:00 local bucket', async () => {
     const logs = join(state.home, '.t3', 'userdata', 'providers', 'antigravity', 'account-test', 'antigravity-acp', 'brain', 't3-session', '.system_generated', 'logs');
     mkdirSync(logs, { recursive: true });
     writeFileSync(join(logs, 'transcript_full.jsonl'), JSON.stringify({
-      ...row(1000), model: 'gemini-t3-model', created_at: '2026-11-29T09:15:00Z',
+      ...row(1000), model: 'gemini-t3-model', created_at: new Date(2026, 10, 29, 17, 15).toISOString(),
     }) + '\n');
     vi.stubEnv('TOKENDASH_ANTIGRAVITY_DIRS', undefined);
     clearParser();

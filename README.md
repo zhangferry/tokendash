@@ -74,6 +74,7 @@ Open **Settings → SSH devices** in the dashboard, or **Settings → Data Sourc
 
 - The computer running TokenDash needs OpenSSH and a trusted host key. Check that `ssh -o BatchMode=yes -o ClearAllForwardings=yes dev-box python3 --version` succeeds without a prompt. Set custom ports, usernames and keys in `~/.ssh/config`.
 - The remote account needs Python 3 and readable Codex or Claude Code history. TokenDash runs a read-only script over SSH. It checks Codex live and archived sessions under `~/.codex` and Claude Code projects under `~/.claude`. It honors `CODEX_HOME` and `CLAUDE_CONFIG_DIR` when set in the remote SSH environment.
+- Local and SSH events are grouped by the date and time on the computer running TokenDash. A remote machine in a different time zone uses the same day boundaries as the local machine.
 - With **All Projects** selected, **By device** shows each device's contribution for the current time range and tool. Remote project names start with the host, for example `dev-box · my-project`. Session details, code analytics and plan limits remain local.
 - Each device in Settings shows its own lifetime count. Combined totals count matching Codex snapshots and identified Claude messages once, so mirrored histories can make the combined total smaller than the sum of the individual counts. Anonymous Claude messages are counted separately.
 

@@ -5,6 +5,7 @@ import type { DailyEntry, DailyResponse, ProjectsResponse, BlocksResponse, Model
 import { isPriceable, modelCostWithFallback } from '../shared/modelPricing.js';
 import { buildUsageFileIndex } from './usageFileIndex.js';
 import { readDeepseekSessionLog, scanDeepseekSessions, getDeepseekSessionsDir, type DeepseekSessionLog, type DeepseekEvent } from './deepseekSessionLog.js';
+import { DEFAULT_TZ, getBucketKey, getDateKey } from './usageTime.js';
 
 export { scanDeepseekSessions, isDeepseekAccessible } from './deepseekSessionLog.js';
 
@@ -34,7 +35,6 @@ export interface DeepseekSession {
 
 type UnpricedTokenEvent = Omit<DeepseekTokenEvent, 'cost' | 'costAvailable'>;
 type UnpricedSession = Omit<DeepseekSession, 'tokenEvents'> & { tokenEvents: UnpricedTokenEvent[] };
-const DEFAULT_TZ = 'Asia/Shanghai';
 const GRANULARITY_MINUTES: Record<BlockGranularity, number> = { hour: 60, '15m': 15, '5m': 5, '1m': 1 };
 
 function object(value: unknown): Record<string, any> | undefined {
@@ -205,19 +205,6 @@ function addBucket(bucket: Bucket, event: DeepseekTokenEvent): void {
   if (!model) { model = emptyAcc(); bucket.models.set(event.model, model); }
   add(model, event);
 }
-const formatters = new Map<string, Intl.DateTimeFormat>();
-function dateTimeKey(timestamp: string, timezone: string): string {
-  let formatter = formatters.get(timezone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat('en-CA', {
-      timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-    });
-    formatters.set(timezone, formatter);
-  }
-  const parts = formatter.formatToParts(new Date(timestamp));
-  const part = (name: string) => parts.find(item => item.type === name)!.value;
-  return `${part('year')}-${part('month')}-${part('day')} ${part('hour')}:${part('minute')}`;
-}
 function entry(date: string, bucket: Bucket): DailyEntry {
   const { acc } = bucket;
   const modelBreakdowns: ModelBreakdown[] = [...bucket.models].map(([modelName, value]) => ({
@@ -231,10 +218,11 @@ function entry(date: string, bucket: Bucket): DailyEntry {
     modelsUsed: [...bucket.models.keys()], modelBreakdowns, estimatedTokens: 0,
   };
 }
-function group(sessions: DeepseekSession[], key: (session: DeepseekSession, event: DeepseekTokenEvent) => string): Map<string, Bucket> {
+function group(sessions: DeepseekSession[], key: (session: DeepseekSession, event: DeepseekTokenEvent) => string | undefined): Map<string, Bucket> {
   const buckets = new Map<string, Bucket>();
   for (const session of sessions) for (const event of session.tokenEvents) {
     const name = key(session, event);
+    if (name === undefined) continue;
     let bucket = buckets.get(name);
     if (!bucket) { bucket = { acc: emptyAcc(), models: new Map() }; buckets.set(name, bucket); }
     addBucket(bucket, event);
@@ -243,7 +231,7 @@ function group(sessions: DeepseekSession[], key: (session: DeepseekSession, even
 }
 
 export function buildDeepseekDailyFromSessions(sessions: DeepseekSession[], timezone = DEFAULT_TZ): DailyResponse {
-  const grouped = group(sessions, (_session, event) => dateTimeKey(event.timestamp, timezone).slice(0, 10));
+  const grouped = group(sessions, (_session, event) => getDateKey(event.timestamp, timezone));
   const daily = [...grouped].sort(([a], [b]) => a.localeCompare(b)).map(([date, bucket]) => entry(date, bucket));
   const total = emptyAcc();
   for (const session of sessions) for (const event of session.tokenEvents) add(total, event);
@@ -275,13 +263,13 @@ export function getBlocksResponse(options?: { project?: string | null; timezone?
   const granularity = options?.granularity ?? 'hour';
   const minutes = GRANULARITY_MINUTES[granularity];
   const sessions = parseAllDeepseekSessions().filter(session => !options?.project || session.cwd === options.project);
+  const windowStartMs = granularity === '1m' ? Date.now() - 15 * 60_000 : undefined;
   const grouped = group(sessions, (_session, event) => {
-    const key = dateTimeKey(event.timestamp, timezone);
-    return key.slice(0, 14) + String(Math.floor(Number(key.slice(14)) / minutes) * minutes).padStart(2, '0');
+    if (windowStartMs !== undefined && Date.parse(event.timestamp) < windowStartMs) return undefined;
+    return getBucketKey(event.timestamp, timezone, minutes);
   });
-  const windowStart = granularity === '1m' ? dateTimeKey(new Date(Date.now() - 15 * 60_000).toISOString(), timezone) : '';
   return {
-    blocks: [...grouped].filter(([key]) => !windowStart || key >= windowStart).sort(([a], [b]) => a.localeCompare(b)).map(([key, { acc, models }]) => ({
+    blocks: [...grouped].sort(([a], [b]) => a.localeCompare(b)).map(([key, { acc, models }]) => ({
       id: `deepseek-${granularity}-${key}`, startTime: key.replace(' ', 'T') + ':00',
       endTime: key.slice(0, 14).replace(' ', 'T') + String(Number(key.slice(14)) + minutes - 1).padStart(2, '0') + ':59',
       actualEndTime: null, isActive: false, isGap: false, entries: acc.entries,

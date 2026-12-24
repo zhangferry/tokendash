@@ -1,3 +1,5 @@
+import { DEFAULT_TZ } from './usageTime.js';
+import { getCustomCodexDataPaths, getEnvironmentCodexDataPaths, getOfficialCodexDataPaths } from './codexDataSources.js';
 import { getPriceCatalog, getPricingExchangeRate } from '../shared/modelPricing.js';
 import { usageVersion } from './sshStore.js';
 import { existsSync } from 'node:fs';
@@ -65,7 +67,10 @@ function serializeOptions(options?: Partial<AggregateOptions> & { granularity?: 
 type CodexServiceOptions = Partial<AggregateOptions> & { granularity?: BlockGranularity };
 
 function requestKey(kind: CodexResponseKind, options?: CodexServiceOptions): string {
-  return `${usageVersion('codex')}:${kind}:${JSON.stringify(serializeOptions(options) ?? {})}`;
+  // Settings can change while a worker is running. Key both pending and finished
+  // responses by configured roots without scanning their transcript directories.
+  const roots = [...getOfficialCodexDataPaths(), ...getEnvironmentCodexDataPaths(), ...getCustomCodexDataPaths()];
+  return JSON.stringify([usageVersion('codex'), roots, kind, serializeOptions(options)]);
 }
 
 function workerTimeoutMs(): number {
@@ -206,7 +211,7 @@ function usesDefaultBundleOptions(options?: Partial<AggregateOptions>): boolean 
     && !options.since
     && !options.until
     && !options.groupBy
-    && (!options.timezone || options.timezone === 'Asia/Shanghai')
+    && (!options.timezone || options.timezone === DEFAULT_TZ)
   );
 }
 

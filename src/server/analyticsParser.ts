@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { scanOpenClawSessions } from './openclawParser.js';
 import type { AnalyticsResponse, ToolUsageEntry, DailyCodeChange, DailyToolCall, ProductivityKPIs } from '../shared/types.js';
 import { buildUsageFileIndex } from './usageFileIndex.js';
+import { DEFAULT_TZ, getDateKey } from './usageTime.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -25,25 +26,6 @@ interface ClaudeToolCallFileRef {
 interface IndexedClaudeToolCalls {
   projectDir: string;
   toolCalls: ToolCallRecord[];
-}
-
-// ---------------------------------------------------------------------------
-// Timezone helpers (same as other parsers)
-// ---------------------------------------------------------------------------
-
-const TZ_OFFSETS: Record<string, number> = {
-  'Asia/Shanghai': 8,
-  'Asia/Tokyo': 9,
-  'America/New_York': -5,
-  'America/Los_Angeles': -8,
-  'Europe/London': 0,
-  'UTC': 0,
-};
-
-function getDateKey(ms: number, tz: string): string {
-  const offset = (TZ_OFFSETS[tz] ?? 8) * 3_600_000;
-  const d = new Date(ms + offset);
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -308,7 +290,7 @@ export function extractOpenClawToolCalls(project?: string | null): ToolCallRecor
 // Analytics computation
 // ---------------------------------------------------------------------------
 
-export function computeAnalytics(toolCalls: ToolCallRecord[], timezone = 'Asia/Shanghai'): AnalyticsResponse {
+export function computeAnalytics(toolCalls: ToolCallRecord[], timezone = DEFAULT_TZ): AnalyticsResponse {
   // 1. Code Change Trend — group edit/write calls by date
   const changeMap = new Map<string, { added: number; deleted: number; files: Set<string> }>();
   for (const tc of toolCalls) {

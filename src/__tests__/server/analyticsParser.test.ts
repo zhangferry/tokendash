@@ -49,6 +49,13 @@ describe('computeAnalytics', () => {
     result = computeAnalytics(toolCalls, 'UTC');
   });
 
+  it('groups edits using the daylight-saving offset at the time of the call', () => {
+    const call = { ...toolCalls[0], timestamp: Date.parse('2026-07-01T07:03:00Z') };
+    const analytics = computeAnalytics([call], 'America/Los_Angeles');
+    expect(analytics.codeChangeTrend[0].date).toBe('2026-07-01');
+    expect(analytics.toolCallTrend[0].date).toBe('2026-07-01');
+  });
+
   it('computes code change trend by date', () => {
     const trend = result.codeChangeTrend;
     // UTC timezone: Apr 15 and Apr 16

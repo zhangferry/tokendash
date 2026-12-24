@@ -65,15 +65,14 @@ describe('getDateKey', () => {
     expect(key).toBe('2026-04-15');
   });
 
-  it('handles America/New_York negative offset', () => {
-    // 2026-04-15T04:00:00Z = 2026-04-14 23:00 in EST (UTC-5)
-    const key = getDateKey('2026-04-15T04:00:00.000Z', 'America/New_York');
-    expect(key).toBe('2026-04-14');
+  it('observes daylight saving time in New York', () => {
+    expect(getDateKey('2026-04-15T04:00:00Z', 'America/New_York')).toBe('2026-04-15');
+    expect(getDateKey('2026-01-15T04:00:00Z', 'America/New_York')).toBe('2026-01-14');
   });
 
-  it('defaults to Asia/Shanghai for unknown timezone', () => {
-    const key = getDateKey('2026-04-15T08:00:00.000Z', 'Unknown/TZ');
-    expect(key).toBe('2026-04-15'); // defaults to UTC+8
+  it('uses the host calendar for unknown timezones', () => {
+    const stamp = '2026-04-15T18:00:00Z';
+    expect(getDateKey(stamp, 'Unknown/TZ')).toBe(getDateKey(stamp));
   });
 });
 

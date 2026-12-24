@@ -1,5 +1,11 @@
 # Changelog
 
+### v1.14.1
+- **Consistent daily totals** — local and SSH usage now follow the calendar of the computer running TokenDash. Fixed date labels, filters and activity charts around midnight and daylight saving changes.
+- **Faster Codex session indexing** — opening session analytics no longer scans the entire log directory for each conversation. Incremental refreshes reuse unchanged entries.
+- **Reliable plan refreshes** — select the Codex account used for plan limits separately from usage folders. TokenDash finds more CLI installations and keeps the last known limits when refresh fails. See [#47](https://github.com/zhangferry/tokendash/pull/47).
+- **Desktop settings and alerts** — shorter refresh labels and consistent controls in Settings. Windows and Linux now alert when usage reaches the configured percentage, matching macOS.
+
 ### v1.14.0
 - **Cross-device usage over SSH** — add an SSH host in Settings to include Codex and Claude Code usage from another computer. Compare tokens and costs by device over the selected period. Pause, resume, sync or remove a device at any time.
 - **Automatic syncing** — enabled devices refresh every five minutes while TokenDash is running. If a connection fails, the dashboard keeps the last successful snapshot. Matching usage records are counted once across devices.

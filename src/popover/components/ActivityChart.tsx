@@ -7,6 +7,7 @@ import {
   rangeBucketMinutes,
   startOfDay,
   startOfHour,
+  startOfNextDay,
   type HourlyRange,
   type TimeBucket,
 } from '../aggregate.js';
@@ -90,8 +91,7 @@ export function ActivityChart({ base, realtime, range, onRangeChange }: Activity
 
   const domain = (() => {
     if (effectiveRange === '1d') {
-      const start = startOfDay(now);
-      return { min: start.getTime(), max: start.getTime() + 24 * 3600_000 };
+      return { min: startOfDay(now).getTime(), max: startOfNextDay(now).getTime() };
     }
     const minutes = rangeBucketMinutes(effectiveRange);
     const windowMs = effectiveRange === '3h' ? 3 * 3600_000 : 15 * 60_000;
@@ -112,8 +112,8 @@ export function ActivityChart({ base, realtime, range, onRangeChange }: Activity
 
   const axisValues = (() => {
     if (effectiveRange === '1d') {
-      const start = startOfDay(now);
-      return [0, 3, 6, 9, 12, 15, 18, 21].map((hour) => start.getTime() + hour * 3600_000);
+      return [0, 3, 6, 9, 12, 15, 18, 21].map((hour) =>
+        new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour).getTime());
     }
     const step = effectiveRange === '3h' ? 3600_000 : 5 * 60_000;
     const values: number[] = [];

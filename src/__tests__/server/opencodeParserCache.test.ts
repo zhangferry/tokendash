@@ -45,6 +45,17 @@ describe('OpenCode source cache', () => {
     expect(mocks.prepareAll).toHaveBeenCalledTimes(1);
   });
 
+  it('regroups cached milliseconds across summer midnight in each requested timezone', () => {
+    const created = Date.parse('2026-07-01T07:03:20Z');
+    mocks.prepareAll.mockReturnValue([{ data: JSON.stringify({ ...JSON.parse(message), time: { created } }), directory: '/tmp/project-a' }]);
+    const timezone = 'America/Los_Angeles';
+    expect(parser.getDailyResponse({ timezone }).daily[0].date).toBe('2026-07-01');
+    expect(parser.getProjectsResponse({ timezone }).projects['/tmp/project-a'][0].date).toBe('2026-07-01');
+    expect(parser.getBlocksResponse({ timezone, granularity: '5m' }).blocks[0].startTime).toBe('2026-07-01T00:00:00');
+    expect(parser.getBlocksResponse({ timezone: 'Asia/Kathmandu' }).blocks[0].startTime).toBe('2026-07-01T12:00:00');
+    expect(mocks.prepareAll).toHaveBeenCalledTimes(1);
+  });
+
   it('re-scans when the database fingerprint changes', () => {
     parser.getDailyResponse();
     mocks.statSync.mockReturnValue({ mtimeMs: 101, size: 220 });

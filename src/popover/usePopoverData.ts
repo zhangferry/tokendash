@@ -114,10 +114,9 @@ export function derivePopoverData(runs: DailyResponse[], blocks: BlocksResponse[
       trendTotals.set(entry.date, totals);
     }
   }
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const trend: TrendPoint[] = [];
   for (let offset = 6; offset >= 0; offset -= 1) {
-    const day = new Date(start.getTime() - offset * 24 * 3600_000);
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
     const key = todayString(day);
     const totals = trendTotals.get(key) ?? { tokens: 0, cost: 0, costAvailable: !incomplete };
     trend.push({ date: key, tokens: totals.tokens, cost: totals.cost, costAvailable: totals.costAvailable });
@@ -146,7 +145,7 @@ export async function loadPopoverUsage(sources: string[], refresh: boolean) {
   return { daily, blocks, sourceErrors };
 }
 
-/** Fires one desktop notification per provider window that first crosses the threshold. */
+/** Notify once per window when usage reaches the configured percentage, as on macOS. */
 export function evaluateLowQuota(
   quotas: QuotaSnapshot[],
   settings: DesktopSettings,
@@ -159,8 +158,8 @@ export function evaluateLowQuota(
     if (quota.status.state !== 'ok') continue;
     for (const window of quota.windows) {
       const key = `${quota.provider}:${window.id}`;
-      const below = !window.isUnlimited && window.remainingPercent < settings.lowQuotaThresholdPercent;
-      if (!below) {
+      const thresholdReached = !window.isUnlimited && window.usedPercent >= settings.lowQuotaThresholdPercent;
+      if (!thresholdReached) {
         alerted.delete(key);
         continue;
       }

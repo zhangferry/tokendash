@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import type { DailyEntry, DailyResponse, ProjectsResponse, BlockEntry, BlocksResponse } from '../shared/types.js';
 import { type BlockGranularity } from './claudeJsonlParser.js';
+import { DEFAULT_TZ, getBucketKey, getDateKey } from './usageTime.js';
 
 // ---------------------------------------------------------------------------
 // OpenClaw JSONL format
@@ -265,52 +266,6 @@ export function parseAllOpenClawSessions(): OpenClawSession[] {
 }
 
 // ---------------------------------------------------------------------------
-// Date / timezone helpers (same logic as codexParser)
-// ---------------------------------------------------------------------------
-
-const TZ_OFFSETS: Record<string, number> = {
-  'Asia/Shanghai': 8,
-  'Asia/Tokyo': 9,
-  'America/New_York': -5,
-  'America/Los_Angeles': -8,
-  'Europe/London': 0,
-  'UTC': 0,
-};
-
-function getTzOffsetHours(tz: string): number {
-  return TZ_OFFSETS[tz] ?? 8;
-}
-
-function msToLocalDate(ms: number, tz: string): Date {
-  return new Date(ms + getTzOffsetHours(tz) * 3_600_000);
-}
-
-function getDateKey(ms: number, tz: string): string {
-  return msToLocalDate(ms, tz).toISOString().slice(0, 10);
-}
-
-function getHourKey(ms: number, tz: string): string {
-  const d = msToLocalDate(ms, tz);
-  return d.toISOString().slice(0, 13).replace('T', ' ') + ':00';
-}
-
-/** Bucket key floored to an arbitrary minute granularity ('yyyy-MM-dd HH:mm'). */
-function getGranularityKey(ms: number, tz: string, minutes: number): string {
-  const offset = (TZ_OFFSETS[tz] ?? 8) * 3_600_000;
-  const d = new Date(ms + offset);
-  const yyyy = d.getUTCFullYear();
-  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(d.getUTCDate()).padStart(2, '0');
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  const minute = String(Math.floor(d.getUTCMinutes() / minutes) * minutes).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd} ${hh}:${minute}`;
-}
-
-function getMonthKey(ms: number, tz: string): string {
-  return getDateKey(ms, tz).slice(0, 7);
-}
-
-// ---------------------------------------------------------------------------
 // Aggregation helpers
 // ---------------------------------------------------------------------------
 
@@ -375,7 +330,7 @@ export interface OpenClawAggregateOptions {
 
 export function getDailyResponse(options?: OpenClawAggregateOptions): DailyResponse {
   const sessions = parseAllOpenClawSessions();
-  const tz = options?.timezone || 'Asia/Shanghai';
+  const tz = options?.timezone || DEFAULT_TZ;
 
   const grouped: DailyBuckets = new Map();
   const totalsAcc = emptyAcc();
@@ -414,7 +369,7 @@ export function getDailyResponse(options?: OpenClawAggregateOptions): DailyRespo
 
 export function getProjectsResponse(options?: OpenClawAggregateOptions): ProjectsResponse {
   const sessions = parseAllOpenClawSessions();
-  const tz = options?.timezone || 'Asia/Shanghai';
+  const tz = options?.timezone || DEFAULT_TZ;
   const grouped = new Map<string, DailyBuckets>();
 
   for (const session of sessions) {
@@ -441,9 +396,10 @@ export function getProjectsResponse(options?: OpenClawAggregateOptions): Project
 
 export function getBlocksResponse(options?: OpenClawAggregateOptions & { granularity?: BlockGranularity }): BlocksResponse {
   const sessions = parseAllOpenClawSessions();
-  const tz = options?.timezone || 'Asia/Shanghai';
+  const tz = options?.timezone || DEFAULT_TZ;
   const granularity = options?.granularity ?? 'hour';
   const granMinutes = granularity === 'hour' ? 60 : granularity === '15m' ? 15 : granularity === '5m' ? 5 : 1;
+  const windowStartMs = granularity === '1m' ? Date.now() - 15 * 60_000 : -Infinity;
 
   // No persistent index here — sessions are re-parsed per request, so bucket
   // directly at the target granularity.
@@ -456,22 +412,18 @@ export function getBlocksResponse(options?: OpenClawAggregateOptions & { granula
       if (options?.since && ev.timestampMs < options.since.getTime()) continue;
       if (options?.until && ev.timestampMs > options.until.getTime()) continue;
 
-      const key = granularity === 'hour'
-        ? getHourKey(ev.timestampMs, tz)
-        : getGranularityKey(ev.timestampMs, tz, granMinutes);
+      if (ev.timestampMs < windowStartMs) continue;
+      const key = getBucketKey(ev.timestampMs, tz, granMinutes);
       if (!grouped.has(key)) grouped.set(key, { acc: emptyAcc(), models: new Set() });
       addUsage(grouped.get(key)!.acc, ev);
       grouped.get(key)!.models.add(ev.model);
     }
   }
 
-  // 1-minute responses cover only the trailing 15 minutes for the realtime tab.
-  const windowStartMs = granularity === '1m' ? Date.now() - 15 * 60_000 : 0;
   const blocks: BlockEntry[] = [];
   let idx = 0;
 
   for (const [bucketKey, { acc, models }] of grouped) {
-    if (windowStartMs && Date.parse(`${bucketKey.replace(' ', 'T')}:00`) < windowStartMs) continue;
     const [datePart, timePart] = bucketKey.split(' ');
     const hour = timePart.slice(0, 2);
     blocks.push({

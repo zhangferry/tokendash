@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { fetchAgents, fetchDaily, fetchProjects } from '../api/client.js';
 import type { DailyResponse, ProjectsResponse } from '../../shared/types.js';
 import { formatTokens } from '../utils/formatters.js';
+import { inTimeRange, type TimeRangeKey } from '../utils/localDates.js';
 import { useCurrency } from '../hooks/useCurrency.js';
 import { useI18n } from '../i18n/I18nProvider.js';
 import { getPricing } from '../../shared/modelPricing.js';
@@ -30,7 +31,7 @@ interface AgentStat {
   warning?: string;
 }
 
-export function AllAgentsStats({ range, onClose }: { range: string; onClose: () => void }) {
+export function AllAgentsStats({ range, onClose }: { range: TimeRangeKey; onClose: () => void }) {
   const { formatCost } = useCurrency();
   const { t } = useI18n();
   const [stats, setStats] = useState<AgentStat[]>([]);
@@ -46,18 +47,13 @@ export function AllAgentsStats({ range, onClose }: { range: string; onClose: () 
       try {
         const agents = await fetchAgents();
         const results: AgentStat[] = [];
+        const inRange = inTimeRange(range);
         for (const agent of agents.available) {
           try {
             const [daily, projects]: [DailyResponse, ProjectsResponse] = await Promise.all([
               fetchDaily(agent, revision > 0),
               fetchProjects(agent, revision > 0),
             ]);
-            const now = new Date();
-            const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-            const cutoff = new Date();
-            cutoff.setDate(cutoff.getDate() - (range === 'today' ? 0 : Number.parseInt(range, 10)));
-            cutoff.setHours(0, 0, 0, 0);
-            const inRange = (day: { date: string }) => range === 'all' || (range === 'today' ? day.date === today : new Date(day.date) >= cutoff);
             const entries = daily.daily.filter(inRange);
             const models = new Set<string>();
             for (const d of entries) {

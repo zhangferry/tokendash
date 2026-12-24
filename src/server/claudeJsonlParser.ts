@@ -1,3 +1,4 @@
+import { DEFAULT_TZ, getDateKey, getMinuteKey as usageMinuteKey } from './usageTime.js';
 import { pricingVersion } from './pricingVersion.js';
 import { activeSnapshots } from './sshStore.js';
 import { claudeMessageKey, claudeUsageLines } from './claudeUsageLines.js';
@@ -79,7 +80,7 @@ interface ClaudeFileAggregate {
 // ---------------------------------------------------------------------------
 
 const CLAUDE_PROJECTS_DIR = join(homedir(), '.claude', 'projects');
-const CLAUDE_INDEX_VERSION = 'claude-aggregate-v4-usage-snapshots';
+const CLAUDE_INDEX_VERSION = 'claude-aggregate-v5-local-time';
 
 const projectNameCache = new Map<string, string>();
 
@@ -221,7 +222,7 @@ export function mergeClaudeUsage(local: ClaudeUsage[], remote: ClaudeUsage[][]):
   return combined;
 }
 
-function summarizeClaudeUsage(records: ClaudeUsage[]): ClaudeFileAggregate {
+function summarizeClaudeUsage(records: ClaudeUsage[], tz: string): ClaudeFileAggregate {
   const summary: ClaudeFileAggregate = { daily: {}, projects: {}, blocks: {}, projectBlocks: {} };
   for (const row of records) {
     const { projectDir: projectName, timestamp, model, inputTokens, cacheReadTokens, outputTokens, cacheCreationTokens } = row;
@@ -230,8 +231,11 @@ function summarizeClaudeUsage(records: ClaudeUsage[]): ClaudeFileAggregate {
       cost: calculateCost(inputTokens, cacheReadTokens, outputTokens, model, cacheCreationTokens, timestamp,
         { ephemeral_1h_input_tokens: row.oneHourWrites }),
     };
-    const dayKey = getDateKey(timestamp, DEFAULT_TZ);
-    const bucketKey = getMinuteKey(timestamp, DEFAULT_TZ);
+    // Keep the repeated hour distinct until the realtime window is applied.
+    const ms = Date.parse(timestamp);
+    if (!Number.isFinite(ms)) continue;
+    const bucketKey = String(Math.floor(ms / 60_000));
+    const dayKey = getDateKey(ms, tz);
     addUsageToBucket(claudeBucketFor(summary.daily, dayKey), parsedUsage);
     addUsageToBucket(claudeBucketFor(summary.blocks, bucketKey), parsedUsage);
 
@@ -246,7 +250,7 @@ function summarizeClaudeUsage(records: ClaudeUsage[]): ClaudeFileAggregate {
 
 let combinedUsage: { signature: string; summary: ClaudeFileAggregate } | undefined;
 
-function loadClaudeAggregates(): ClaudeFileAggregate[] {
+function loadClaudeAggregates(tz: string): ClaudeFileAggregate[] {
   const prices = pricingVersion();
   const remote = activeSnapshots().filter(snapshot => snapshot.claude.length > 0);
   const files = collectClaudeUsageFiles();
@@ -254,9 +258,9 @@ function loadClaudeAggregates(): ClaudeFileAggregate[] {
     combinedUsage = undefined;
     return buildUsageFileIndex<ClaudeFileAggregate, ClaudeUsageFileRef>({
       cacheName: 'claude-usage',
-      parserVersion: `${CLAUDE_INDEX_VERSION}:${prices}`,
+      parserVersion: `${CLAUDE_INDEX_VERSION}:${prices}:${tz}`,
       files,
-      parseFile: file => summarizeClaudeUsage(parseClaudeUsageFile(file)),
+      parseFile: file => summarizeClaudeUsage(parseClaudeUsageFile(file), tz),
     }).values;
   }
   // Only index individual requests when remote histories need reconciliation.
@@ -264,10 +268,10 @@ function loadClaudeAggregates(): ClaudeFileAggregate[] {
     cacheName: 'claude-requests', parserVersion: 'claude-requests-v1',
     files, parseFile: parseClaudeUsageFile,
   });
-  const signature = [prices, result.signature, ...remote.map(snapshot => snapshot.revision)].join(':');
+  const signature = [tz, prices, result.signature, ...remote.map(snapshot => snapshot.revision)].join(':');
   if (combinedUsage?.signature !== signature) {
     const records = mergeClaudeUsage(result.values.flat(), remote.map(snapshot => snapshot.claude));
-    combinedUsage = { signature, summary: summarizeClaudeUsage(records) };
+    combinedUsage = { signature, summary: summarizeClaudeUsage(records, tz) };
   }
   return [combinedUsage.summary];
 }
@@ -276,31 +280,10 @@ function loadClaudeAggregates(): ClaudeFileAggregate[] {
 // Timezone helpers
 // ---------------------------------------------------------------------------
 
-const TZ_OFFSETS: Record<string, number> = {
-  'Asia/Shanghai': 8,
-  'Asia/Tokyo': 9,
-  'America/New_York': -5,
-  'America/Los_Angeles': -8,
-  'Europe/London': 0,
-  'UTC': 0,
-};
-
-export function getDateKey(timestamp: string, tz: string): string {
-  const offset = (TZ_OFFSETS[tz] ?? 8) * 3_600_000;
-  const d = new Date(new Date(timestamp).getTime() + offset);
-  // Use UTC methods since we manually applied the timezone offset
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
-}
+export { getDateKey };
 
 export function getHourKey(timestamp: string, tz: string): string {
-  const offset = (TZ_OFFSETS[tz] ?? 8) * 3_600_000;
-  const d = new Date(new Date(timestamp).getTime() + offset);
-  // Use UTC methods since we manually applied the timezone offset
-  const yyyy = d.getUTCFullYear();
-  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(d.getUTCDate()).padStart(2, '0');
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}T${hh}`;
+  return getMinuteKey(timestamp, tz).slice(0, 13);
 }
 
 export type BlockGranularity = 'hour' | '15m' | '5m' | '1m';
@@ -309,15 +292,8 @@ const GRANULARITY_MINUTES: Record<BlockGranularity, number> = { hour: 60, '15m':
 
 /// Bucket key at a fixed 1-minute granularity — the parse/index layer always
 /// produces this fine base so cached summaries stay granularity-agnostic.
-export function getMinuteKey(timestamp: string, tz: string): string {
-  const offset = (TZ_OFFSETS[tz] ?? 8) * 3_600_000;
-  const d = new Date(new Date(timestamp).getTime() + offset);
-  const yyyy = d.getUTCFullYear();
-  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(d.getUTCDate()).padStart(2, '0');
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  const minute = String(d.getUTCMinutes()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}T${hh}:${minute}`;
+export function getMinuteKey(timestamp: string | number, tz: string): string {
+  return usageMinuteKey(timestamp, tz).replace(' ', 'T');
 }
 
 /// Coarsen a 1-minute bucket key ('yyyy-MM-ddTHH:mm') up to the requested
@@ -450,12 +426,10 @@ function dailyEntryFromBucket(date: string, bucket: ClaudeAggregateBucket): Dail
 // Public API
 // ---------------------------------------------------------------------------
 
-const DEFAULT_TZ = 'Asia/Shanghai';
-
 export function getDailyResponse(project?: string | null, tz = DEFAULT_TZ): DailyResponse {
   const dayBuckets: Record<string, ClaudeAggregateBucket> = {};
 
-  for (const summary of loadClaudeAggregates()) {
+  for (const summary of loadClaudeAggregates(tz)) {
     const source = project ? summary.projects[extractProjectName(project)] || {} : summary.daily;
     for (const [date, bucket] of Object.entries(source)) {
       mergeClaudeBucket(claudeBucketFor(dayBuckets, date), bucket);
@@ -481,7 +455,7 @@ export function getDailyResponse(project?: string | null, tz = DEFAULT_TZ): Dail
 export function getProjectsResponse(tz = DEFAULT_TZ): ProjectsResponse {
   const projectBuckets: Record<string, Record<string, ClaudeAggregateBucket>> = {};
 
-  for (const summary of loadClaudeAggregates()) {
+  for (const summary of loadClaudeAggregates(tz)) {
     for (const [projectName, dailyBuckets] of Object.entries(summary.projects)) {
       if (!projectBuckets[projectName]) projectBuckets[projectName] = {};
       for (const [date, bucket] of Object.entries(dailyBuckets)) {
@@ -506,22 +480,19 @@ export function getBlocksResponse(
   granularity: BlockGranularity = 'hour',
 ): { blocks: BlockEntry[] } {
   const minuteBuckets: Record<string, ClaudeAggregateBucket> = {};
+  const firstMinute = granularity === '1m' ? Math.floor(Date.now() / 60_000) - 15 : -Infinity;
 
-  for (const summary of loadClaudeAggregates()) {
+  for (const summary of loadClaudeAggregates(tz)) {
     const source = project ? summary.projectBlocks[extractProjectName(project)] || {} : summary.blocks;
-    for (const [key, bucket] of Object.entries(source)) {
+    for (const [minute, bucket] of Object.entries(source)) {
+      if (Number(minute) < firstMinute) continue;
+      const key = getMinuteKey(Number(minute) * 60_000, tz);
       mergeClaudeBucket(claudeBucketFor(minuteBuckets, coarsenBucketKey(key, granularity)), bucket);
     }
   }
 
   const granMinutes = GRANULARITY_MINUTES[granularity];
-  // 1-minute responses cover only the trailing 15 minutes — the realtime tab
-  // polls every 60s and must not pull the full minute-level history.
-  const windowStartKey = granularity === '1m'
-    ? getMinuteKey(new Date(Date.now() - 15 * 60_000).toISOString(), tz)
-    : '';
   const blocks: BlockEntry[] = Object.entries(minuteBuckets)
-    .filter(([key]) => !windowStartKey || key >= windowStartKey)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, bucket], idx) => ({
       id: `claude-${idx}`,

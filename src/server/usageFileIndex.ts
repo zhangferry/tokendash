@@ -35,6 +35,8 @@ interface BuildUsageFileIndexOptions<T, TRef extends UsageFileRef> {
   parserVersion: string;
   files: TRef[];
   parseFile: (file: TRef) => T;
+  /** Visit current paths paired with their parsed values, including unchanged files. */
+  onEntry?: (path: string, value: T) => void;
 }
 
 const memoryIndexes = new Map<string, PersistedIndex<unknown>>();
@@ -144,6 +146,9 @@ export function buildUsageFileIndex<T, TRef extends UsageFileRef>(
     memoryIndexes.set(options.cacheName, nextIndex as PersistedIndex<unknown>);
   }
 
+  if (options.onEntry) {
+    for (const file of nextFiles) options.onEntry(file.path, file.value);
+  }
   return {
     values: nextFiles.map(file => file.value),
     signature: signatureParts.join('|'),

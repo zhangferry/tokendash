@@ -36,18 +36,22 @@ export function rangeBucketMinutes(range: HourlyRange): number {
 
 /** Floors a local wall-clock time onto the minute grid the daemon buckets use. */
 export function align(date: Date, minutes: number): Date {
-  const dayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   const minuteOfDay = date.getHours() * 60 + date.getMinutes();
-  const alignedMinute = minuteOfDay - (minuteOfDay % minutes);
-  return new Date(dayStart.getTime() + alignedMinute * 60_000);
+  // Elapsed time since midnight differs from the wall clock across DST changes.
+  const remainder = (minuteOfDay % minutes) * 60_000 + date.getSeconds() * 1000 + date.getMilliseconds();
+  return new Date(date.getTime() - remainder);
 }
 
 export function startOfDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
+export function startOfNextDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+}
+
 export function startOfHour(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours());
+  return align(date, 60);
 }
 
 /** The naive local timestamps the daemon emits ("2026-10-17T13:05:00") parse as local time. */
@@ -96,8 +100,17 @@ export function aggregate(
 
   for (const response of responses) {
     for (const block of response.blocks) {
-      const start = parseBlockStart(block);
+      let start = parseBlockStart(block);
       if (!start) continue;
+      // Date chooses the first occurrence of a repeated local time. The daemon
+      // already filtered realtime blocks to the last 15 elapsed minutes.
+      if (window && start < windowStart && !/(?:Z|[+-]\d\d:?\d\d)$/i.test(block.startTime)) {
+        const shift = now.getTimezoneOffset() - start.getTimezoneOffset();
+        if (shift > 0) {
+          const later = new Date(start.getTime() + shift * 60_000);
+          if (later.getTimezoneOffset() === now.getTimezoneOffset()) start = later;
+        }
+      }
       if (start.getTime() < windowStart.getTime() || start.getTime() > alignedNow.getTime()) continue;
       const bucketStart = align(start, bucketMinutes);
       totals.set(bucketStart.getTime(), (totals.get(bucketStart.getTime()) ?? 0) + block.totalTokens);
@@ -119,7 +132,7 @@ export function realtimeWindow(now: Date): { start: Date; end: Date } {
 /** Today-shaped hour buckets from a legacy (pre-1.9.0) hour-aligned daemon. */
 export function legacyHourBuckets(responses: BlocksResponse[], now: Date): TimeBucket[] {
   const dayStart = startOfDay(now);
-  const dayEnd = new Date(dayStart.getTime() + 24 * 3600_000);
+  const dayEnd = startOfNextDay(now);
 
   const totals = new Map<number, number>();
   for (const response of responses) {
@@ -150,7 +163,7 @@ export function reaggregate(base: TimeBucket[], range: HourlyRange, now: Date): 
   let windowEnd: Date;
   if (range === '1d') {
     windowStart = startOfDay(now);
-    windowEnd = new Date(windowStart.getTime() + 24 * 3600_000);
+    windowEnd = startOfNextDay(now);
   } else {
     // One bucket more than a window-width fit keeps the oldest bucket's usage.
     const windowMs = range === '3h' ? 3 * 3600_000 : 15 * 60_000;

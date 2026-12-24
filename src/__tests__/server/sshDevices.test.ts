@@ -17,7 +17,7 @@ let url: string;
 let output: string;
 let stderr: string;
 const host = 'dev@work-box';
-const timestamp = '2026-10-01T12:13:25.000Z';
+const timestamp = new Date(2026, 9, 1, 20, 13, 25).toISOString();
 
 function codexFile(id: string, tokens: number) {
   return {

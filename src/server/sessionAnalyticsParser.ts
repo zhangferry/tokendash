@@ -1,3 +1,4 @@
+import { getDateKey as dailyKey } from './usageTime.js';
 import { pricingVersion } from './pricingVersion.js';
 import { detectAvailableAgents } from './agentDetection.js';
 import { projectName as canonicalProjectName } from '../shared/projectNames.js';
@@ -407,12 +408,24 @@ function outputSuccess(output: unknown): boolean | undefined {
   return typeof exitCode === 'number' ? exitCode === 0 : undefined;
 }
 
-function codexTranscriptMetadata(sessionId: string): CodexTranscriptMetadata {
-  const filepath = scanCodexSessions().find(path => basename(path).includes(sessionId));
-  if (!filepath) return { userTurns: 0, toolCalls: 0, skillCalls: 0, events: [] };
-  let raw = '';
-  try { raw = readFileSync(filepath, 'utf8'); } catch { return { userTurns: 0, toolCalls: 0, skillCalls: 0, events: [] }; }
-  return parseCodexTranscriptMetadata(raw);
+// The usage index preserves object identity for unchanged files. Keep transcript
+// text in memory only, and let it expire when the corresponding file changes.
+let codexTranscripts = new WeakMap<ParsedSession, CodexTranscriptMetadata>();
+
+function loadCodexSessions(): SessionAnalyticsIndexedSession[] {
+  const transcripts = new Map<string, CodexTranscriptMetadata>();
+  const sessions = parseAllSessions((path, session) => {
+    if (!session || transcripts.has(session.id)) return;
+    let transcript = codexTranscripts.get(session);
+    if (!transcript) {
+      let raw: string;
+      try { raw = readFileSync(path, 'utf8'); } catch { return; }
+      transcript = parseCodexTranscriptMetadata(raw);
+      codexTranscripts.set(session, transcript);
+    }
+    transcripts.set(session.id, transcript);
+  });
+  return sessions.map(session => codexSessionToIndexed(session, transcripts.get(session.id)));
 }
 
 /** Exported for parser fixtures: canonical event_msg records beat synthetic role=user envelopes. */
@@ -575,8 +588,10 @@ export function parseCodexTranscriptMetadata(raw: string): CodexTranscriptMetada
   return initial;
 }
 
-function codexSessionToIndexed(session: ParsedSession): SessionAnalyticsIndexedSession {
-  const transcript = codexTranscriptMetadata(session.id);
+function codexSessionToIndexed(
+  session: ParsedSession,
+  transcript: CodexTranscriptMetadata = { userTurns: 0, toolCalls: 0, skillCalls: 0, events: [] },
+): SessionAnalyticsIndexedSession {
   const events = session.tokenEvents.map((event, index): SessionEvent => {
     const model = event.model || session.model || 'unknown';
     const cost = calculateCodexCost(event, new Set([model]));
@@ -1026,7 +1041,7 @@ function loadSource(agent: string, revision: string): SessionSource {
     if (capabilities.skills) capabilities.skillSemantics = semantics.size > 1 ? 'mixed' : [...semantics][0];
     source = { sessions: sources.flatMap(({ name, source }) => source.sessions.map(session => ({ ...session, events: session.events.map(event => event.model ? { ...event, model: normalizePricingModel(event.model) } : event), summary: { ...session.summary, id: name + '::' + session.summary.id, models: [...new Set(session.summary.models.map(normalizePricingModel))], project: session.summary.project ? canonicalProjectName(session.summary.project) : undefined } }))), capabilities, indexedAt: new Date().toISOString(), ...(sourceErrors.length ? { sourceErrors } : {}) };
   } else if (agent === 'codex') {
-    const sessions = parseAllSessions().map(codexSessionToIndexed);
+    const sessions = loadCodexSessions();
     const hasSkill = sessions.some(session => session.events.some(event => event.type === 'skill_call'));
     const hasInferredSkill = sessions.some(session => session.events.some(event => event.type === 'skill_call' && event.skillOrigin === 'inferred'));
     const hasExplicitSkill = sessions.some(session => session.events.some(event => event.type === 'skill_call' && event.skillOrigin !== 'inferred'));
@@ -1071,10 +1086,8 @@ function loadSource(agent: string, revision: string): SessionSource {
 function rangeStart(range: SessionAnalyticsRange): number | undefined {
   if (range === 'all') return undefined;
   const now = new Date();
-  const midnight = Date.parse(dailyKey(now.toISOString()) + 'T00:00:00+08:00');
-  if (range === 'today') return midnight;
-  const days = range === '7d' ? 7 : range === '30d' ? 30 : 60;
-  return midnight - (days - 1) * 24 * 60 * 60 * 1000;
+  const days = range === 'today' ? 1 : range === '7d' ? 7 : range === '30d' ? 30 : 60;
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1).getTime();
 }
 
 function decodeCursor(cursor: string | undefined): string | undefined {
@@ -1131,10 +1144,6 @@ function median(values: number[]): number | undefined {
   const ordered = [...values].sort((a, b) => a - b);
   const middle = Math.floor(ordered.length / 2);
   return ordered.length % 2 ? ordered[middle] : (ordered[middle - 1] + ordered[middle]) / 2;
-}
-
-function dailyKey(timestamp: string): string {
-  return timestamp.slice(0, 10);
 }
 
 function durationTurnTrend(sessions: SessionAnalyticsIndexedSession[], capabilities: SessionAnalyticsCapabilities): SessionAnalyticsResponse['durationTurnTrend'] {
@@ -1266,6 +1275,7 @@ export function getSessionAnalytics(agent: string, filters: SessionAnalyticsFilt
 }
 
 export function invalidateSessionAnalyticsSource(agent?: string): void {
+  if (!agent || agent === 'all' || agent === 'codex') codexTranscripts = new WeakMap();
   for (const key of sourceCache.keys()) {
     if (!agent || agent === 'all' || key.startsWith(`${agent}:`)) sourceCache.delete(key);
   }

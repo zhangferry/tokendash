@@ -10,6 +10,7 @@ import type { AgentsResponse } from '../api/client.js';
 import { useCcusageData } from '../hooks/useCcusageData.js';
 import { useLocalStorageState } from '../hooks/useLocalStorageState.js';
 import { formatDate, formatTokens, formatPercent, formatProjectName } from '../utils/formatters.js';
+import { filterByTime, parseLocalDate, TIME_RANGES, type TimeRangeKey } from '../utils/localDates.js';
 import { useI18n } from '../i18n/I18nProvider.js';
 import { DismissibleNotice } from './DismissibleNotice.js';
 import { useCurrency } from '../hooks/useCurrency.js';
@@ -27,21 +28,11 @@ import type { DailyEntry, MetricMode, ModelBreakdown } from '../../shared/types.
 
 const C = ['#4f46e5', '#10b981', '#f59e0b', '#ec4899', '#0ea5e9', '#8b5cf6', '#ef4444', '#14b8a6'];
 
-const TIME_RANGES = [
-  { key: 'today', days: 1 },
-  { key: '7d', days: 7 },
-  { key: '30d', days: 30 },
-  { key: '60d', days: 60 },
-  { key: 'all', days: 0 },
-] as const;
-
 type AgentId = 'all' | 'claude' | 'codex' | 'openclaw' | 'opencode' | 'pi' | 'deepseek' | 'antigravity';
 
 function breakdownPricing(model: ModelBreakdown) {
   return getPricing(model.modelName) ?? (model.modelName === 'deepseek-flash' ? getPricing('deepseek-v4.1-flash') : undefined);
 }
-
-type TimeRangeKey = typeof TIME_RANGES[number]['key'];
 
 /* ---- Shared UI primitives ---- */
 
@@ -125,28 +116,6 @@ function ProjectSelect({ projects, value, onChange }: { projects: string[]; valu
 }
 
 /* ---- Aggregation helpers ---- */
-
-function filterByTime<T extends { date?: string; startTime?: string }>(data: T[], rangeKey: TimeRangeKey): T[] {
-  if (rangeKey === 'all') return data;
-  if (rangeKey === 'today') {
-    const now = new Date();
-    const todayStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-    return data.filter(d => {
-      const field = d.date || d.startTime || '';
-      const dt = new Date(field);
-      const fieldStr = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
-      return fieldStr === todayStr;
-    });
-  }
-  const range = TIME_RANGES.find(t => t.key === rangeKey);
-  const days = range ? range.days : 30;
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - days);
-  return data.filter(d => {
-    const field = d.date || d.startTime || '';
-    return new Date(field) >= cutoff;
-  });
-}
 
 function filterProjectDaily(projects: Record<string, DailyEntry[]>, project: string, range: TimeRangeKey): DailyEntry[] {
   if (project) return filterByTime(projects[project] || [], range);
@@ -288,22 +257,20 @@ export function Dashboard() {
   }, [projectsData.data, dailyData.data, project, timeRange]);
 
   const isToday = timeRange === 'today';
+  const filteredBlocks = useMemo(() => (
+    blocksData.data ? filterByTime(blocksData.data.blocks, timeRange) : null
+  ), [blocksData.data, timeRange]);
 
   // Hourly model trend data (for today view, built from session blocks)
   const hourlyModelTrendData = useMemo(() => {
-    if (!isToday || !blocksData.data) return [];
-    const now = new Date();
-    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const currentHour = now.getHours();
+    if (!isToday || !filteredBlocks) return [];
+    const currentHour = new Date().getHours();
     const buckets: Record<number, Record<string, number>> = {};
     for (let h = 0; h <= currentHour; h++) buckets[h] = {};
 
-    for (const block of blocksData.data.blocks) {
+    for (const block of filteredBlocks) {
       if (block.isGap) continue;
-      const start = new Date(block.startTime);
-      const startStr = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
-      if (startStr !== todayStr) continue;
-      const hour = start.getHours();
+      const hour = parseLocalDate(block.startTime).getHours();
       if (hour > currentHour) continue;
       const value = isTokens ? block.totalTokens : block.costUSD;
       const names = block.models.map(shortModelName);
@@ -319,23 +286,18 @@ export function Dashboard() {
     return Object.entries(buckets)
       .sort(([a], [b]) => Number(a) - Number(b))
       .map(([h, models]) => ({ hour: `${h.padStart(2, '0')}:00`, ...models }));
-  }, [isToday, blocksData.data, isTokens]);
+  }, [isToday, filteredBlocks, isTokens]);
 
   // Hourly cache trend data (for today view)
   const hourlyCacheTrendData = useMemo(() => {
-    if (!isToday || !blocksData.data) return [];
-    const now = new Date();
-    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const currentHour = now.getHours();
+    if (!isToday || !filteredBlocks) return [];
+    const currentHour = new Date().getHours();
     const buckets: Record<number, { cacheRead: number; input: number }> = {};
     for (let h = 0; h <= currentHour; h++) buckets[h] = { cacheRead: 0, input: 0 };
 
-    for (const block of blocksData.data.blocks) {
+    for (const block of filteredBlocks) {
       if (block.isGap) continue;
-      const start = new Date(block.startTime);
-      const startStr = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
-      if (startStr !== todayStr) continue;
-      const hour = start.getHours();
+      const hour = parseLocalDate(block.startTime).getHours();
       if (hour > currentHour) continue;
       buckets[hour].cacheRead += block.tokenCounts.cacheReadInputTokens;
       buckets[hour].input += block.tokenCounts.inputTokens;
@@ -348,7 +310,7 @@ export function Dashboard() {
         input: d.input,
         hitRate: calculateCacheHitRate(d.cacheRead, d.input),
       }));
-  }, [isToday, blocksData.data]);
+  }, [isToday, filteredBlocks]);
 
   // Hourly model aggregation for bar definitions (today view)
   const hourlyModelAgg = useMemo(() => {
@@ -380,18 +342,18 @@ export function Dashboard() {
   }, [filteredDaily]);
 
   const sourceErrors = [...(dailyData.data?.sourceErrors ?? []), ...(projectsData.data?.sourceErrors ?? []), ...(blocksData.data?.sourceErrors ?? []), ...(analyticsData.data?.sourceErrors ?? [])].filter((error, index, all) => all.findIndex(other => other.agent === error.agent && other.message === error.message) === index);
-  const costsIncomplete = !totals.costAvailable || sourceErrors.length > 0 || filterByTime(blocksData.data?.blocks ?? [], timeRange).some(block => block.costAvailable === false);
+  const costsIncomplete = !totals.costAvailable || sourceErrors.length > 0 || Boolean(filteredBlocks?.some(block => block.costAvailable === false));
   const formatDisplayedCost = (value: number, available = !costsIncomplete) => formatCost(value) + (available ? '' : t('dashboard.partialEstimate'));
 
   const activeDays = useMemo(() => filteredDaily.filter(d => d.totalTokens > 0).length, [filteredDaily]);
   // Avg daily code changes from analytics
   const avgDailyChanges = useMemo(() => {
     if (!analyticsData.data || analyticsData.data.codeChangeTrend.length === 0) return null;
-    const trend = analyticsData.data.codeChangeTrend.filter(day => day.linesAdded + day.linesDeleted > 0);
+    const trend = filterByTime(analyticsData.data.codeChangeTrend, timeRange).filter(day => day.linesAdded + day.linesDeleted > 0);
     if (!trend.length) return null;
     const totalLines = trend.reduce((s, d) => s + d.linesAdded + d.linesDeleted, 0);
     return Math.round(totalLines / trend.length);
-  }, [analyticsData.data]);
+  }, [analyticsData.data, timeRange]);
   const cacheHitRate = calculateCacheHitRate(totals.cacheReadTokens, totals.inputTokens);
   const outputRatio = totals.inputTokens > 0 ? (totals.outputTokens / totals.inputTokens) * 100 : 0;
 
@@ -492,21 +454,8 @@ export function Dashboard() {
 
   // Heatmap Data (24h x 7days) — cutoff at day boundary, today only shows past hours
   const heatmapData = useMemo(() => {
-    if (!blocksData.data) return null;
-
-    // Day-level cutoff: 7D = today + past 6 days, 30D = today + past 29 days
+    if (!filteredBlocks) return null;
     const now = new Date();
-    const todayStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-    let cutoffDate: Date;
-    if (timeRange === 'all') {
-      cutoffDate = new Date(0); // include everything
-    } else {
-      const range = TIME_RANGES.find(t => t.key === timeRange);
-      const daysBack = range ? range.days - 1 : 29;
-      cutoffDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysBack);
-    }
-
-    const filteredBlocks = blocksData.data.blocks.filter(b => new Date(b.startTime) >= cutoffDate);
 
     // Create 7x24 grid
     const grid: number[][] = Array(7).fill(0).map(() => Array(24).fill(0));
@@ -514,20 +463,17 @@ export function Dashboard() {
 
     for (const b of filteredBlocks) {
       if (b.isGap) continue;
-      const date = new Date(b.startTime);
+      const date = parseLocalDate(b.startTime);
+      if (!Number.isFinite(date.getTime()) || date > now) continue;
       const day = date.getDay();
       const hour = date.getHours();
-
-      // For today, skip hours that haven't happened yet
-      const blockDate = date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
-      if (blockDate === todayStr && hour > now.getHours()) continue;
 
       const val = isTokens ? b.totalTokens : b.costUSD;
       grid[day][hour] += val;
       if (grid[day][hour] > maxVal) maxVal = grid[day][hour];
     }
     return { grid, maxVal };
-  }, [blocksData.data, timeRange, isTokens]);
+  }, [filteredBlocks, isTokens]);
 
 
   const AGENT_CONFIG: Record<string, { label: string; activeColor: string; icon: ReactElement }> = {

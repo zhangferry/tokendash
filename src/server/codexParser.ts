@@ -1,3 +1,4 @@
+import { DEFAULT_TZ, getBucketKey, getDateKey, getMinuteKey } from './usageTime.js';
 import { activeSnapshots, usageVersion } from './sshStore.js';
 import { readFileSync, readdirSync, statSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
@@ -86,7 +87,6 @@ interface AggregateBucket {
 }
 
 const CODEX_INDEX_VERSION = 'codex-session-v7-1min';
-const DEFAULT_TZ = 'Asia/Shanghai';
 
 interface SerializedAggregateBucket {
   acc: TokenAccumulator;
@@ -386,10 +386,12 @@ export function parseCodexContent(content: string, filepath: string): ParsedSess
   return { id: sessionId, cwd, model, createdAt, tokenEvents };
 }
 
-/** Parse all Codex sessions. */
-export function parseAllSessions(): ParsedSession[] {
+type LocalSessionVisitor = (path: string, session: ParsedSession | null) => void;
+
+/** Parse all local Codex sessions, keeping the source association before deduplication. */
+export function parseAllSessions(onEntry?: LocalSessionVisitor): ParsedSession[] {
   // The session inspector requires a local transcript. SSH only supplies usage.
-  return loadIndexedSessions(false).sessions;
+  return loadIndexedSessions(false, onEntry).sessions;
 }
 
 function fallbackEventKey(ev: ParsedTokenEvent): string {
@@ -431,12 +433,13 @@ export function deduplicateParsedSessions(
   }));
 }
 
-function loadIndexedSessions(includeRemote = true): { sessions: ParsedSession[]; signature: string } {
+function loadIndexedSessions(includeRemote = true, onEntry?: LocalSessionVisitor): { sessions: ParsedSession[]; signature: string } {
   const result = buildUsageFileIndex<ParsedSession | null, { path: string }>({
     cacheName: 'codex-sessions',
     parserVersion: CODEX_INDEX_VERSION,
     files: scanCodexSessions().map(path => ({ path })),
     parseFile: file => parseCodexSession(file.path),
+    onEntry,
   });
   const seen = new Map<string, Set<string>>();
   const local = result.values.filter((session): session is ParsedSession => session !== null);
@@ -463,8 +466,8 @@ function summarizeCodexSession(session: ParsedSession | null): CodexFileAggregat
 
   for (const ev of session.tokenEvents) {
     const model = ev.model || session.model;
-    const dayKey = getDateKey(ev.timestamp, DEFAULT_TZ);
-    const bucketKey = getMinuteKey(ev.timestamp, DEFAULT_TZ);
+    const bucketKey = getMinuteKey(ev.timestamp);
+    const dayKey = bucketKey.slice(0, 10);
 
     addAccToSerializedBucket(bucketFor(summary.daily, dayKey), ev, model);
     addAccToSerializedBucket(bucketFor(summary.blocks, bucketKey), ev, model);
@@ -493,50 +496,17 @@ function loadIndexedAggregates(): { summaries: CodexFileAggregate[]; signature: 
 // Date/timezone helpers
 // ---------------------------------------------------------------------------
 
-const TZ_OFFSETS: Record<string, number> = {
-  'Asia/Shanghai': 8,
-  'Asia/Tokyo': 9,
-  'America/New_York': -5,
-  'America/Los_Angeles': -8,
-  'Europe/London': 0,
-  'UTC': 0,
-};
-
-function getTzOffsetHours(tz: string): number {
-  return TZ_OFFSETS[tz] ?? 8; // Default Asia/Shanghai
-}
-
-function toLocalISO(ts: string, tz: string): Date {
-  const d = new Date(ts);
-  return new Date(d.getTime() + getTzOffsetHours(tz) * 3600_000);
-}
-
-function getDateKey(ts: string, tz: string): string {
-  return toLocalISO(ts, tz).toISOString().slice(0, 10);
-}
+export { getMinuteKey };
 
 function getHourKey(ts: string, tz: string): string {
-  const local = toLocalISO(ts, tz);
-  return local.toISOString().slice(0, 13).replace('T', ' ') + ':00';
+  return getBucketKey(ts, tz, 60);
 }
 
 // Re-declared locally (same values as the Claude parser) to avoid a runtime
 // dependency beyond the type-only import above.
 const GRANULARITY_MINUTES: Record<BlockGranularity, number> = { hour: 60, '15m': 15, '5m': 5, '1m': 1 };
 
-/** Bucket key at a fixed 5-minute granularity ('yyyy-MM-dd HH:mm'), the fine base the index layer always stores. */
-export function getMinuteKey(ts: string, tz: string): string {
-  const offset = (TZ_OFFSETS[tz] ?? 8) * 3_600_000;
-  const d = new Date(new Date(ts).getTime() + offset);
-  const yyyy = d.getUTCFullYear();
-  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(d.getUTCDate()).padStart(2, '0');
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  const minute = String(d.getUTCMinutes()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd} ${hh}:${minute}`;
-}
-
-/** Coarsen a 5-min bucket key ('yyyy-MM-dd HH:mm') up to the requested granularity ('hour' yields 'yyyy-MM-dd HH'). */
+/** Coarsen a 1-min bucket key ('yyyy-MM-dd HH:mm') up to the requested granularity ('hour' yields 'yyyy-MM-dd HH'). */
 export function coarsenBucketKey(key: string, granularity: BlockGranularity): string {
   if (granularity === '1m') return key;
   if (granularity === 'hour') return key.slice(0, 13);   // 'yyyy-MM-dd HH'
@@ -693,7 +663,7 @@ function groupSessions(
   sessions: ParsedSession[],
   options: AggregateOptions,
 ): Map<GroupKey, AggregateBucket> {
-  const tz = options.timezone || 'Asia/Shanghai';
+  const tz = options.timezone || DEFAULT_TZ;
   const grouped = new Map<GroupKey, AggregateBucket>();
 
   for (const session of sessions) {
@@ -806,7 +776,7 @@ function buildProjectsResponseFromSummaries(summaries: CodexFileAggregate[]): Pr
 function buildBlocksResponseFromSummaries(
   summaries: CodexFileAggregate[],
   project?: string | null,
-  granularity: BlockGranularity = 'hour',
+  granularity: Exclude<BlockGranularity, '1m'> = 'hour',
 ): BlocksResponse {
   const blockBuckets: Record<string, SerializedAggregateBucket> = {};
 
@@ -818,13 +788,7 @@ function buildBlocksResponseFromSummaries(
   }
 
   const granMinutes = GRANULARITY_MINUTES[granularity];
-  // 1-minute responses cover only the trailing 15 minutes — the realtime tab
-  // polls every 60s and must not pull the full minute-level history.
-  const windowStartKey = granularity === '1m'
-    ? getMinuteKey(new Date(Date.now() - 15 * 60_000).toISOString(), DEFAULT_TZ)
-    : '';
   const blocks: BlockEntry[] = Object.entries(blockBuckets)
-    .filter(([key]) => !windowStartKey || key >= windowStartKey)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, bucket], idx) => {
       const { acc, models } = toAggregateBucket(bucket);
@@ -923,7 +887,7 @@ function buildDailyResponse(sessions: ParsedSession[], options?: Partial<Aggrega
 }
 
 function buildProjectsResponse(sessions: ParsedSession[], options?: Partial<AggregateOptions>): ProjectsResponse {
-  const tz = options?.timezone || 'Asia/Shanghai';
+  const tz = options?.timezone || DEFAULT_TZ;
   const projectGroups = new Map<string, Map<string, AggregateBucket>>();
 
   for (const session of sessions) {
@@ -970,13 +934,7 @@ function buildBlocksResponse(
   }
 
   const granMinutes = GRANULARITY_MINUTES[granularity];
-  // 1-minute responses cover only the trailing 15 minutes — the realtime tab
-  // polls every 60s and must not pull the full minute-level history.
-  const windowStartKey = granularity === '1m'
-    ? getMinuteKey(new Date(Date.now() - 15 * 60_000).toISOString(), DEFAULT_TZ)
-    : '';
   const blocks: BlockEntry[] = [...blockBuckets.entries()]
-    .filter(([key]) => !windowStartKey || key >= windowStartKey)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, { acc, models }], idx) => {
       const cost = buildModelBreakdowns(models).reduce((sum, model) => sum + model.cost, 0);
@@ -1023,6 +981,11 @@ export function getBlocksResponse(options?: Partial<AggregateOptions> & { granul
   const granularity = options?.granularity ?? 'hour';
   if (granularity === 'hour' && usesDefaultBundleOptions(options)) {
     return getCodexResponses(options).blocks;
+  }
+  // Filter by the instant before merging equal wall-clock minutes across DST.
+  if (granularity === '1m') {
+    const since = new Date(Math.max(options?.since?.getTime() ?? 0, Date.now() - 15 * 60_000));
+    return buildBlocksResponse(loadIndexedSessions().sessions, { ...options, since, granularity });
   }
   if (!options?.since && !options?.until && (!options?.timezone || options.timezone === DEFAULT_TZ)) {
     return buildBlocksResponseFromSummaries(loadIndexedAggregates().summaries, options?.project, granularity);

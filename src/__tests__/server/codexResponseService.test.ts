@@ -41,7 +41,11 @@ beforeEach(() => {
   process.env.TOKENDASH_USAGE_INDEX_DIR = indexDir;
   delete process.env.TOKENDASH_DISABLE_CODEX_WORKER;
 
-  const sessionDir = join(root, 'sessions', '2026', '09', '02');
+  writeSharedSession('2026-09-02T00:00:00.000Z');
+});
+
+function writeSharedSession(start: string) {
+  const sessionDir = join(process.env.CODEX_HOME!, 'sessions', '2026', '09', '02');
   mkdirSync(sessionDir, { recursive: true });
   writeFileSync(join(sessionDir, 'rollout-worker.jsonl'), [
     {
@@ -49,14 +53,14 @@ beforeEach(() => {
       payload: {
         id: 'worker-session',
         cwd: '/tmp/project-a',
-        timestamp: '2026-09-02T00:00:00.000Z',
+        timestamp: start,
       },
     },
     { type: 'turn_context', payload: { model: 'gpt-5.5' } },
-    tokenCount('2026-09-02T00:00:01.000Z', 100),
-    tokenCount('2026-09-02T00:00:02.000Z', 175),
+    tokenCount(new Date(Date.parse(start) + 1000).toISOString(), 100),
+    tokenCount(new Date(Date.parse(start) + 2000).toISOString(), 175),
   ].map(line => JSON.stringify(line)).join('\n'));
-});
+}
 
 afterEach(() => {
   cache.clear();
@@ -88,6 +92,23 @@ describe('codex response worker', () => {
     });
   });
 
+  it('does not serve a previous usage folder after the configured paths change', async () => {
+    const { updateCodexCustomDataPaths } = await import('../../server/appSettings.js');
+    const home = process.env.CODEX_HOME!;
+    const extra = join(home, 'custom');
+    const sessions = join(extra, 'sessions');
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, 'rollout-extra.jsonl'), [
+      { type: 'session_meta', payload: { id: 'extra', cwd: '/tmp/project-extra' } },
+      tokenCount('2026-09-02T00:10:00Z', 80),
+    ].map(line => JSON.stringify(line)).join('\n'));
+    expect((await getCodexDailyResponse()).totals.totalTokens).toBe(175);
+    updateCodexCustomDataPaths([extra]);
+    expect((await getCodexDailyResponse()).totals.totalTokens).toBe(255);
+    updateCodexCustomDataPaths([]);
+    expect((await getCodexDailyResponse()).totals.totalTokens).toBe(175);
+  });
+
   it('resolves the sidecar worker next to the compiled bundled daemon', () => {
     const worker = resolveCodexWorkerPath('file:///tmp/tokendash/dist/daemon.cjs');
 
@@ -96,17 +117,19 @@ describe('codex response worker', () => {
   });
 
   it('keeps fine-grained block requests off the hourly bundle cache', async () => {
-    // An event at 08:07 Shanghai time lands in different buckets per
+    const start = new Date(2026, 8, 2, 8).toISOString();
+    writeSharedSession(start);
+    // An event at 08:07 local time lands in different buckets per
     // granularity (hour -> 08:00, 5m -> 08:05), so a shared cache key or a
     // bundle hit would surface the wrong startTime here.
     const sessionDir = join(process.env.CODEX_HOME!, 'sessions', '2026', '09', '02');
     writeFileSync(join(sessionDir, 'rollout-granularity.jsonl'), [
       {
         type: 'session_meta',
-        payload: { id: 'granularity-session', cwd: '/tmp/project-b', timestamp: '2026-09-02T00:00:00.000Z' },
+        payload: { id: 'granularity-session', cwd: '/tmp/project-b', timestamp: start },
       },
       { type: 'turn_context', payload: { model: 'gpt-5.5' } },
-      tokenCount('2026-09-02T00:07:31.000Z', 300),
+      tokenCount(new Date(2026, 8, 2, 8, 7, 31).toISOString(), 300),
     ].map(line => JSON.stringify(line)).join('\n'));
 
     const hourly = await getCodexBlocksResponse();

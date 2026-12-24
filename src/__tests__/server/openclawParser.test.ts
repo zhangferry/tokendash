@@ -42,6 +42,18 @@ afterAll(() => {
 });
 
 describe('OpenClaw per-request billing', () => {
+  it('checks the realtime cutoff against event instants before formatting local minutes', () => {
+    const options = { project: 'work', granularity: '1m' as const, timezone: 'Asia/Kathmandu' };
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(timestamp + 15 * 60_000);
+    try {
+      expect(parser.getBlocksResponse(options).blocks[0].startTime).toBe('2026-12-17T17:45:00');
+      clock.mockReturnValue(timestamp + 15 * 60_000 + 1);
+      expect(parser.getBlocksResponse(options).blocks).toEqual([]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('keeps each model’s own tokens and cost across sessions in daily and project summaries', () => {
     const { daily, totals } = parser.getDailyResponse({ project: 'work' });
     expect(daily).toHaveLength(1);

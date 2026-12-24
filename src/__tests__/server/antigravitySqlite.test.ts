@@ -63,7 +63,7 @@ describe('Antigravity real SQLite compatibility', () => {
     nativeAvailable = !!nativeSqlite;
     try { execFileSync('sqlite3', ['--version'], { stdio: 'ignore' }); cliAvailable = true; } catch { cliAvailable = false; }
     if (!nativeAvailable && !cliAvailable) throw new Error('SQLite test requires node:sqlite or sqlite3, as does database support');
-    const time = field(1, 1_795_917_058);
+    const time = field(1, new Date(2026, 10, 29, 12).getTime() / 1000);
     const metadata = (input: number) => {
       const usage = Buffer.concat([field(1, 1525), field(2, input), field(3, 36), field(4, 4), field(5, 200), field(9, 23), field(10, 13), field(11, 'synthetic-response')]);
       const chat = Buffer.concat([field(4, usage), field(19, 'synthetic-model'), field(17, field(2, usage))]);

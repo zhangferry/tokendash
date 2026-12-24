@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { BlocksResponse } from '../../shared/types.js';
+import type { QuotaProviderState, QuotaSnapshot } from '../../server/quota/types.js';
 import { aggregate, computeBuckets, reaggregate, realtimeWindow } from '../../popover/aggregate.js';
 import {
   currencyOf,
@@ -88,6 +89,21 @@ describe('popover aggregation', () => {
     expect(fifteen.reduce((sum, bucket) => sum + bucket.tokens, 0)).toBe(0);
   });
 
+  it('places a repeated wall-clock minute inside the realtime window without changing explicit offsets', () => {
+    vi.stubEnv('TZ', 'America/Los_Angeles');
+    try {
+      const now = new Date('2026-11-01T01:05:00-08:00');
+      const result = aggregate([blocks([
+        { startTime: '2026-11-01T01:55:00', totalTokens: 3 },
+        { startTime: '2026-11-01T01:02:00', totalTokens: 7 },
+        { startTime: '2026-11-01T01:02:00-07:00', totalTokens: 100 },
+      ])], now, 1, realtimeWindow(now));
+      expect(result.buckets.filter(b => b.tokens).map(b => b.tokens)).toEqual([3, 7]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('covers 16 minutes of 1-minute buckets in the realtime window', () => {
     const now = new Date(2026, 9, 17, 13, 30, 40);
     const window = realtimeWindow(now);
@@ -150,45 +166,64 @@ describe('popover formatting', () => {
 });
 
 describe('low quota notifications', () => {
-  const snapshot = (remainingPercent: number, state = 'ok') => ({
-    provider: 'glm' as const,
+  const snapshot = (usedPercent: number, state: QuotaProviderState = 'ok'): QuotaSnapshot => ({
+    provider: 'glm',
     displayName: 'GLM Coding Plan',
     fetchedAt: '2026-10-17T13:00:00Z',
-    freshness: 'live' as const,
+    freshness: state === 'ok' ? 'live' : 'stale',
     windows: [
       {
         id: 'five_hour',
         label: '5-Hour Window',
-        usedPercent: 100 - remainingPercent,
-        remainingPercent,
+        usedPercent,
+        remainingPercent: 100 - usedPercent,
         isUnlimited: false,
       },
     ],
-    status: { state } as never,
+    status: { state },
+  });
+
+  it('uses the percentage consumed, including the exact threshold, like macOS', () => {
+    const alerted = new Set<string>();
+    const counts = [20, 21, 79, 80, 81, 79, 80].map(used =>
+      evaluateLowQuota([snapshot(used)], SETTINGS, alerted).length);
+    expect(counts).toEqual([0, 0, 0, 1, 0, 0, 1]);
+  });
+
+  it('honors custom thresholds without rounding usage up', () => {
+    const settings = { ...SETTINGS, lowQuotaThresholdPercent: 65 };
+    const alerted = new Set<string>();
+    expect(evaluateLowQuota([snapshot(64.9)], settings, alerted)).toHaveLength(0);
+    expect(evaluateLowQuota([snapshot(65)], settings, alerted)).toHaveLength(1);
   });
 
   it('fires once per window and resets when usage recovers', () => {
     const alerted = new Set<string>();
-    const first = evaluateLowQuota([snapshot(15)], SETTINGS, alerted);
+    const first = evaluateLowQuota([snapshot(85)], SETTINGS, alerted);
     expect(first).toHaveLength(1);
     expect(first[0].title).toBe('GLM Coding Plan quota low');
-    expect(evaluateLowQuota([snapshot(15)], SETTINGS, alerted)).toHaveLength(0);
+    expect(evaluateLowQuota([snapshot(85)], SETTINGS, alerted)).toHaveLength(0);
+    expect(evaluateLowQuota([snapshot(10, 'timed_out')], SETTINGS, alerted)).toHaveLength(0);
     expect(evaluateLowQuota([snapshot(90)], SETTINGS, alerted)).toHaveLength(0);
+    expect(evaluateLowQuota([snapshot(10)], SETTINGS, alerted)).toHaveLength(0);
     expect(alerted.size).toBe(0);
-    expect(evaluateLowQuota([snapshot(10)], SETTINGS, alerted)).toHaveLength(1);
+    expect(evaluateLowQuota([snapshot(90)], SETTINGS, alerted)).toHaveLength(1);
   });
 
   it('localises low quota notifications', () => {
     const alerted = new Set<string>();
-    const first = evaluateLowQuota([snapshot(15)], SETTINGS, alerted, 'zh-CN');
+    const first = evaluateLowQuota([snapshot(85)], SETTINGS, alerted, 'zh-CN');
     expect(first[0].title).toBe('GLM Coding Plan 额度不足');
     expect(first[0].body).toBe('5-Hour Window：已用 85% — 剩余 15%');
   });
 
-  it('stays silent when notifications are off or the provider is not ok', () => {
+  it('ignores disabled notifications, failed refreshes and unlimited windows', () => {
     const alerted = new Set<string>();
-    expect(evaluateLowQuota([snapshot(10)], { ...SETTINGS, lowQuotaNotifications: false }, alerted)).toHaveLength(0);
-    expect(evaluateLowQuota([snapshot(10, 'error')], SETTINGS, alerted)).toHaveLength(0);
+    const unlimited = snapshot(100);
+    unlimited.windows[0].isUnlimited = true;
+    expect(evaluateLowQuota([snapshot(90)], { ...SETTINGS, lowQuotaNotifications: false }, alerted)).toHaveLength(0);
+    expect(evaluateLowQuota([snapshot(90, 'error')], SETTINGS, alerted)).toHaveLength(0);
+    expect(evaluateLowQuota([unlimited], SETTINGS, alerted)).toHaveLength(0);
     expect(alerted.size).toBe(0);
   });
 });

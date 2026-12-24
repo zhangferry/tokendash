@@ -49,7 +49,7 @@ describe('DeepSeek Harness token accounting', () => {
     const first = Date.parse('2026-11-04T15:59:58Z');
     const second = Date.parse('2026-11-04T16:00:01Z');
     write([deepseekMessage(1, deepseekUsage(100, 10, 0), { step: 1, time: first }), deepseekMessage(2, deepseekUsage(200, 20, 0), { step: 1, time: second })]);
-    expect(getDailyResponse().daily.map(day => [day.date, day.totalTokens])).toEqual([['2026-11-05', 220]]);
+    expect(getDailyResponse({ timezone: 'Asia/Shanghai' }).daily.map(day => [day.date, day.totalTokens])).toEqual([['2026-11-05', 220]]);
     expect(Object.values(getProjectsResponse().projects).flat().reduce((sum, day) => sum + day.totalTokens, 0)).toBe(220);
     for (const granularity of ['hour', '15m', '5m'] as const) expect(getBlocksResponse({ granularity }).blocks.reduce((sum, block) => sum + block.totalTokens, 0)).toBe(220);
   });
@@ -117,6 +117,21 @@ describe('DeepSeek Harness token accounting', () => {
     ]);
     const events = parseDeepseekSession(path)!.tokenEvents;
     expect(events.map(event => event.cost)).toEqual([0.15, 0.3]);
+  });
+
+  it('keeps recent instants when the local clock falls back across the realtime cutoff', () => {
+    const now = Date.parse('2026-11-01T09:05:00Z');
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    write([
+      deepseekMessage(1, deepseekUsage(10, 1, 0), { time: now - 70 * 60_000 }),
+      deepseekMessage(2, deepseekUsage(20, 2, 0), { time: now - 10 * 60_000 }),
+      deepseekMessage(3, deepseekUsage(30, 3, 0), { time: now - 2 * 60_000 }),
+    ]);
+    const { blocks } = getBlocksResponse({ timezone: 'America/Los_Angeles', granularity: '1m' });
+    expect(blocks.map(block => [block.startTime, block.totalTokens])).toEqual([
+      ['2026-11-01T01:03:00', 33],
+      ['2026-11-01T01:55:00', 22],
+    ]);
   });
 
   it('keeps distinct project paths separate and honors project/timezone/realtime filtering', () => {

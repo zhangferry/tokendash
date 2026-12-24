@@ -171,6 +171,13 @@ describe('Antigravity usage accounting', () => {
     expect(Object.keys(getProjectsResponse().projects)).toEqual(['unknown']);
     expect(getDailyResponse({ timezone: 'UTC' }).daily[0].date).toBe('2026-11-29');
   });
+  it('defaults all summaries to the dashboard host calendar', () => {
+    const localMidnight = new Date(2026, 6, 1, 0, 3, 20).toISOString();
+    transcript('one', [jsonUsage(1, 100, localMidnight)]);
+    expect(getDailyResponse().daily[0].date).toBe('2026-07-01');
+    expect(getProjectsResponse().projects.unknown[0].date).toBe('2026-07-01');
+    expect(getBlocksResponse({ granularity: '5m' }).blocks[0].startTime).toBe('2026-07-01T00:00:00');
+  });
   it('keeps daily/projects/blocks equal and uses event-local DST and realtime buckets', () => {
     const now = Date.parse('2026-11-29T01:51:00Z'); vi.spyOn(Date, 'now').mockReturnValue(now);
     transcript('one', [jsonUsage()]);

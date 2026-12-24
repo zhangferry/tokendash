@@ -1,3 +1,4 @@
+import { DEFAULT_TZ, getBucketKey, getDateKey, getMinuteKey } from './usageTime.js';
 import { pricingVersion } from './pricingVersion.js';
 import './appSettings.js';
 import { modelCostWithFallback } from '../shared/modelPricing.js';
@@ -22,7 +23,6 @@ import { type BlockGranularity } from './claudeJsonlParser.js';
 // ---------------------------------------------------------------------------
 
 const PI_INDEX_VERSION = 'pi-session-v4-1min';
-const DEFAULT_TZ = 'Asia/Shanghai';
 
 // 估算基线：pi 会话的 system prompt + 工具 schema 不在 JSONL 里，
 // 但每轮请求都会携带，按典型 pi 会话体量取 4k tokens 打底。
@@ -292,50 +292,17 @@ function loadSessions(): PiSession[] {
 // 时区 / 日期工具
 // ---------------------------------------------------------------------------
 
-const TZ_OFFSETS: Record<string, number> = {
-  'Asia/Shanghai': 8,
-  'Asia/Tokyo': 9,
-  'America/New_York': -5,
-  'America/Los_Angeles': -8,
-  'Europe/London': 0,
-  'UTC': 0,
-};
-
-function getTzOffsetHours(tz: string): number {
-  return TZ_OFFSETS[tz] ?? 8;
-}
-
-function toLocalISO(ts: string, tz: string): Date {
-  const d = new Date(ts);
-  return new Date(d.getTime() + getTzOffsetHours(tz) * 3600_000);
-}
-
-function getDateKey(ts: string, tz: string): string {
-  return toLocalISO(ts, tz).toISOString().slice(0, 10);
-}
+export { getMinuteKey };
 
 function getHourKey(ts: string, tz: string): string {
-  const local = toLocalISO(ts, tz);
-  return local.toISOString().slice(0, 13).replace('T', ' ') + ':00';
+  return getBucketKey(ts, tz, 60);
 }
 
 // Re-declared locally (same values as the Claude parser) to avoid a runtime
 // dependency beyond the type-only import above.
 const GRANULARITY_MINUTES: Record<BlockGranularity, number> = { hour: 60, '15m': 15, '5m': 5, '1m': 1 };
 
-/** Bucket key at a fixed 5-minute granularity ('yyyy-MM-dd HH:mm'), the fine base the index layer always stores. */
-export function getMinuteKey(ts: string, tz: string): string {
-  const offset = (TZ_OFFSETS[tz] ?? 8) * 3_600_000;
-  const d = new Date(new Date(ts).getTime() + offset);
-  const yyyy = d.getUTCFullYear();
-  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(d.getUTCDate()).padStart(2, '0');
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  const minute = String(d.getUTCMinutes()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd} ${hh}:${minute}`;
-}
-
-/** Coarsen a 5-min bucket key ('yyyy-MM-dd HH:mm') up to the requested granularity ('hour' yields 'yyyy-MM-dd HH'). */
+/** Coarsen a 1-min bucket key ('yyyy-MM-dd HH:mm') up to the requested granularity ('hour' yields 'yyyy-MM-dd HH'). */
 export function coarsenBucketKey(key: string, granularity: BlockGranularity): string {
   if (granularity === '1m') return key;
   if (granularity === 'hour') return key.slice(0, 13);   // 'yyyy-MM-dd HH'
@@ -422,6 +389,7 @@ function groupSessions(
   groupBy: 'day' | 'hour' | 'project' | 'onemin',
   tz: string,
   projectFilter?: string | null,
+  since?: number,
 ): Map<string, AggregateBucket> {
   const grouped = new Map<string, AggregateBucket>();
 
@@ -430,6 +398,7 @@ function groupSessions(
     if (projectFilter && projectName !== projectFilter) continue;
 
     for (const ev of session.tokenEvents) {
+      if (since !== undefined && Date.parse(ev.timestamp) < since) continue;
       let key: string;
       if (groupBy === 'hour') {
         key = getHourKey(ev.timestamp, tz);
@@ -524,9 +493,8 @@ export function getBlocksResponse(options?: { project?: string | null; timezone?
   const granularity = options?.granularity ?? 'hour';
   const sessions = loadSessions();
 
-  // Group at a fixed 5-min base, then coarsen to the target granularity so the
-  // on-disk index stays decoupled from the requested bucket size.
-  const grouped = groupSessions(sessions, 'onemin', tz, options?.project);
+  const since = granularity === '1m' ? Date.now() - 15 * 60_000 : undefined;
+  const grouped = groupSessions(sessions, 'onemin', tz, options?.project, since);
 
   const blockBuckets = new Map<string, AggregateBucket>();
   for (const [key, bucket] of grouped) {
@@ -536,13 +504,7 @@ export function getBlocksResponse(options?: { project?: string | null; timezone?
   }
 
   const granMinutes = GRANULARITY_MINUTES[granularity];
-  // 1-minute responses cover only the trailing 15 minutes — the realtime tab
-  // polls every 60s and must not pull the full minute-level history.
-  const windowStartKey = granularity === '1m'
-    ? getMinuteKey(new Date(Date.now() - 15 * 60_000).toISOString(), DEFAULT_TZ)
-    : '';
   const blocks: BlockEntry[] = [...blockBuckets.entries()]
-    .filter(([key]) => !windowStartKey || key >= windowStartKey)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, { acc, models }], idx) => {
       const [datePart, timePart] = key.split(' ');

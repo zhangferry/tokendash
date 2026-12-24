@@ -3,9 +3,10 @@ import {
   AreaChart, Area, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from 'recharts';
-import type { AnalyticsResponse, DailyCodeChange, DailyToolCall } from '../../shared/types.js';
+import type { AnalyticsResponse } from '../../shared/types.js';
 import { useI18n } from '../i18n/I18nProvider.js';
-import type { I18n } from '../i18n/index.js';
+import { formatDate } from '../utils/formatters.js';
+import { filterByTime, type TimeRangeKey } from '../utils/localDates.js';
 
 const C = ['#4f46e5', '#10b981', '#f59e0b', '#ec4899', '#0ea5e9', '#8b5cf6', '#ef4444', '#14b8a6'];
 
@@ -33,45 +34,10 @@ function KPICard({ label, value, sub, accent }: { label: string; value: string; 
   );
 }
 
-/** Date-only strings are parsed at local midnight so the day never shifts under a negative UTC offset. */
-function formatDate(date: string, locale: string): string {
-  return new Date(date + 'T00:00:00').toLocaleDateString(locale, locale.startsWith('zh') ? { month: 'long', day: 'numeric' } : { month: 'short', day: 'numeric' });
-}
-
 function formatNumber(n: number): string {
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M';
   if (n >= 1_000) return (n / 1_000).toFixed(1) + 'K';
   return n.toString();
-}
-
-// --- Time range filter helper ---
-
-type TimeRangeKey = 'today' | '7d' | '30d' | '60d' | 'all';
-
-const TIME_RANGES = [
-  { key: 'today', days: 1 },
-  { key: '7d', days: 7 },
-  { key: '30d', days: 30 },
-  { key: '60d', days: 60 },
-  { key: 'all', days: 0 },
-] as const;
-
-function filterByDate<T extends { date: string }>(data: T[], rangeKey: TimeRangeKey): T[] {
-  if (rangeKey === 'all') return data;
-  if (rangeKey === 'today') {
-    const now = new Date();
-    const todayStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-    return data.filter(d => {
-      const dt = new Date(d.date);
-      const fieldStr = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
-      return fieldStr === todayStr;
-    });
-  }
-  const range = TIME_RANGES.find(t => t.key === rangeKey);
-  const days = range ? range.days : 30;
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - days);
-  return data.filter(d => new Date(d.date) >= cutoff);
 }
 
 // --- Props ---
@@ -87,20 +53,20 @@ export function AnalyticsSection({ analytics, timeRange }: AnalyticsSectionProps
   const { t, locale } = useI18n();
   const { codeChangeTrend, toolCallTrend } = analytics;
 
-  const filteredChanges = useMemo(() => filterByDate(codeChangeTrend, timeRange).filter(day => day.linesAdded + day.linesDeleted > 0), [codeChangeTrend, timeRange]);
-  const filteredToolTrend = useMemo(() => filterByDate(toolCallTrend, timeRange), [toolCallTrend, timeRange]);
+  const filteredChanges = useMemo(() => filterByTime(codeChangeTrend, timeRange).filter(day => day.linesAdded + day.linesDeleted > 0), [codeChangeTrend, timeRange]);
+  const filteredToolTrend = useMemo(() => filterByTime(toolCallTrend, timeRange), [toolCallTrend, timeRange]);
 
   // Get top 6 tools for the trend chart
   const topTools = useMemo(() => {
     const toolCounts = new Map<string, number>();
-    for (const d of toolCallTrend) {
+    for (const d of filteredToolTrend) {
       for (const [key, val] of Object.entries(d)) {
         if (key === 'date') continue;
         toolCounts.set(key, (toolCounts.get(key) || 0) + (val as number));
       }
     }
     return [...toolCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name]) => name);
-  }, [toolCallTrend]);
+  }, [filteredToolTrend]);
 
   // Daily averages from filtered data
   const dailyAvg = useMemo(() => {

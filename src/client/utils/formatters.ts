@@ -1,3 +1,5 @@
+import { parseLocalDate } from './localDates.js';
+
 export function formatTokens(n: number): string {
   if (n >= 999_950_000) {
     return (n / 1_000_000_000).toFixed(1).replace(/\.0$/, '') + 'B';
@@ -22,7 +24,7 @@ export function formatUSD(n: number): string {
 
 /** "Dec 3" in English, "12月3日" in Chinese. */
 export function formatDate(dateStr: string, locale = 'en-US'): string {
-  const date = new Date(dateStr);
+  const date = parseLocalDate(dateStr);
   return date.toLocaleDateString(locale, locale.startsWith('zh') ? { month: 'long', day: 'numeric' } : {
     month: 'short',
     day: 'numeric',

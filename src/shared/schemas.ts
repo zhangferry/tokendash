@@ -201,6 +201,29 @@ export const SessionSummarySchema = z.object({
   totalCost: z.number().default(0),
 });
 
+const replayUsage = {
+  tokens: z.number().nonnegative(),
+  cost: z.number().nonnegative(),
+  costAvailable: z.boolean().optional(),
+};
+
+export const UsageReplaySchema = z.object({
+  devices: z.array(z.object({
+    host: z.string(),
+    lastSync: z.string().optional(),
+    error: z.string().optional(),
+    hours: z.array(z.object({ ...replayUsage, hour: z.number().int().min(0).max(23) })).max(24),
+  })),
+  sessions: z.array(z.object({
+    ...replayUsage,
+    session: SessionSummarySchema,
+    calls: z.number().int().nonnegative(),
+    models: z.array(z.string()),
+    firstCallAt: z.string(),
+  })).max(3),
+  sessionsUnavailable: z.boolean().optional(),
+});
+
 export const SessionEventSchema = z.object({
   id: z.string(),
   callId: z.string().optional(),

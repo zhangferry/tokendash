@@ -23,6 +23,7 @@ import { shortModelName } from '../utils/modelNames.js';
 import { AnalyticsSection } from './AnalyticsSection.js';
 import { CodexDataSourcesSettings } from './CodexDataSourcesSettings.js';
 import { AGENT_LABELS } from '../utils/agentAggregation.js';
+import { UsageReplay } from './UsageReplay.js';
 import { SessionAnalyticsSection } from './SessionAnalyticsSection.js';
 import type { DailyEntry, MetricMode, ModelBreakdown } from '../../shared/types.js';
 
@@ -62,12 +63,15 @@ function KPICard({ label, value, sub, insight, accent }: { label: string; value:
   );
 }
 
-function Panel({ title, subtitle, children, className = '' }: { title: string; subtitle?: string; children: React.ReactNode; className?: string }) {
+function Panel({ title, subtitle, action, children, className = '' }: { title: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <div className={`flex flex-col rounded-2xl bg-white p-5 shadow-[0_1px_3px_rgba(120,113,108,0.06)] ${className}`}>
-      <div className="mb-5">
-        <h3 className="text-[15px] font-semibold text-stone-900 tracking-tight">{title}</h3>
-        {subtitle && <p className="text-[13px] font-medium text-stone-400 mt-1">{subtitle}</p>}
+      <div className="mb-5 flex items-start justify-between gap-3">
+        <div>
+          <h3 className="text-[15px] font-semibold text-stone-900 tracking-tight">{title}</h3>
+          {subtitle && <p className="text-[13px] font-medium text-stone-400 mt-1">{subtitle}</p>}
+        </div>
+        {action}
       </div>
       <div className="flex-1 min-h-0">
         {children}
@@ -137,6 +141,7 @@ export function Dashboard() {
 
   const [timeRange, setTimeRange] = useLocalStorageState<TimeRangeKey>('dashboard_timeRange', '30d');
   const [project, setProject] = useLocalStorageState('dashboard_project', '');
+  const [replay, setReplay] = useState<{ date: string; hour?: number }>();
   const [showPricing, setShowPricing] = useState(false);
   const [showDataSourceSettings, setShowDataSourceSettings] = useState(() => window.location.hash === '#ssh-devices');
   useEffect(() => {
@@ -287,6 +292,22 @@ export function Dashboard() {
       .sort(([a], [b]) => Number(a) - Number(b))
       .map(([h, models]) => ({ hour: `${h.padStart(2, '0')}:00`, ...models }));
   }, [isToday, filteredBlocks, isTokens]);
+
+  const canReplay = (agent === 'codex' || agent === 'claude') && filteredDaily.length > 0;
+  function openReplay(index?: number) {
+    if (!canReplay) return;
+    if (isToday) {
+      const peak = hourlyModelTrendData.reduce((best, row, position) => {
+        const sum = Object.values(row).reduce<number>((n, value) => n + (typeof value === 'number' ? value : 0), 0);
+        return sum > best.sum ? { sum, hour: position } : best;
+      }, { sum: 0, hour: undefined as number | undefined });
+      setReplay({ date: filteredDaily[0].date, hour: index ?? peak.hour });
+    } else {
+      const key = isTokens ? 'totalTokens' : 'totalCost';
+      const day = index === undefined ? filteredDaily.reduce((a, b) => a[key] > b[key] ? a : b) : filteredDaily[index];
+      if (day) setReplay({ date: day.date });
+    }
+  }
 
   // Hourly cache trend data (for today view)
   const hourlyCacheTrendData = useMemo(() => {
@@ -810,9 +831,23 @@ export function Dashboard() {
         <KPICard label={t('dashboard.outputInput')} value={formatPercent(outputRatio)} insight={t('dashboard.insightOutputInput')} />
       </div>
 
+      {replay && canReplay && (agent === 'codex' || agent === 'claude') && (
+        <UsageReplay agent={agent} metric={isTokens ? 'tokens' : 'cost'} project={project}
+          initial={replay} dates={filteredDaily.map(day => day.date).reverse()} onClose={() => setReplay(undefined)} />
+      )}
+
       {/* Model Trend (bar) + Cache Efficiency */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-        <Panel title={t('dashboard.modelTrend')} subtitle={isToday ? t('dashboard.modelTrendHourly') : t('dashboard.modelTrendTop')}>
+        <Panel title={t('dashboard.modelTrend')} subtitle={isToday ? t('dashboard.modelTrendHourly') : t('dashboard.modelTrendTop')}
+          action={canReplay && (
+            <button type="button" data-testid="usage-replay-open" onClick={() => openReplay()} title={t('replay.hint')}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-50 px-2.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100">
+              <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M2.5 3.5v4h4M3 7.5a7.2 7.2 0 1 1 0 5M10 6v4l2.5 1.5" />
+              </svg>
+              {t('replay.title')}
+            </button>
+          )}>
           <ResponsiveContainer width="100%" height={260}>
             <BarChart data={isToday ? hourlyModelTrendData : modelTrendData}>
               <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" vertical={false} />
@@ -821,7 +856,8 @@ export function Dashboard() {
               <Tooltip content={<TooltipBox fmt={isTokens ? formatTokens : formatDisplayedCost} />} />
               <Legend wrapperStyle={{ fontSize: 11, paddingTop: 12 }} />
               {(isToday ? hourlyModelAgg : modelAgg).slice(0, 6).map((m, i) => (
-                <Bar key={m.name} dataKey={m.name} stackId="1" fill={C[i % C.length]} fillOpacity={0.85} />
+                <Bar key={m.name} dataKey={m.name} stackId="1" fill={C[i % C.length]} fillOpacity={0.85}
+                  cursor={canReplay ? 'pointer' : undefined} onClick={canReplay ? (_, index) => openReplay(index) : undefined} />
               ))}
             </BarChart>
           </ResponsiveContainer>

@@ -459,6 +459,21 @@ function loadIndexedSessions(includeRemote = true, onEntry?: LocalSessionVisitor
   };
 }
 
+/** Deduplicate across all sources before filtering a continued session by project. */
+export function* codexUsageForReplay(start: number, end: number, project?: string) {
+  const selected = project && extractProjectName(project);
+  for (const session of loadIndexedSessions().sessions) {
+    const name = extractProjectName(session.cwd);
+    if (selected && name !== selected) continue;
+    for (const event of session.tokenEvents) {
+      const timestamp = Date.parse(event.timestamp);
+      if (!(timestamp >= start && timestamp < end)) continue;
+      const cost = calculateCost(event, new Set([event.model || session.model]));
+      yield { project: name, timestamp, tokens: event.totalTokens, cost };
+    }
+  }
+}
+
 function summarizeCodexSession(session: ParsedSession | null): CodexFileAggregate | null {
   if (!session) return null;
   const summary: CodexFileAggregate = { daily: {}, projects: {}, blocks: {}, projectBlocks: {} };

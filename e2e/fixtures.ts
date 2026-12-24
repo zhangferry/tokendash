@@ -190,9 +190,10 @@ export function generateDailyResponse(agent: string): DailyResponse {
       cacheCreationTokens: acc.cacheCreationTokens + d.cacheCreationTokens,
       cacheReadTokens: acc.cacheReadTokens + d.cacheReadTokens,
       totalTokens: acc.totalTokens + d.totalTokens,
+      estimatedTokens: acc.estimatedTokens + d.estimatedTokens,
       totalCost: acc.totalCost + d.totalCost,
     }),
-    { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0, totalCost: 0 },
+    { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 0, estimatedTokens: 0, totalCost: 0 },
   );
 
   return { daily, totals };
@@ -240,7 +241,7 @@ export function generateAnalyticsResponse(agent: string): AnalyticsResponse | nu
   if (!config.hasAnalytics) return null;
 
   const codeChangeTrend = [];
-  const toolCallTrend: Array<Record<string, string | number>> = [];
+  const toolCallTrend: AnalyticsResponse['toolCallTrend'] = [];
   const toolMap: Record<string, number> = { Read: 0, Edit: 0, Bash: 0, Grep: 0, Write: 0 };
 
   for (let i = 30; i >= 0; i--) {
@@ -255,7 +256,7 @@ export function generateAnalyticsResponse(agent: string): AnalyticsResponse | nu
       filesModified: Math.round(added / 50),
     });
 
-    const calls: Record<string, string | number> = { date };
+    const calls: AnalyticsResponse['toolCallTrend'][number] = { date };
     for (const tool of Object.keys(toolMap)) {
       const count = seededValue((i + 1) * 17 + toolMap[tool]++);
       calls[tool] = count;
@@ -328,7 +329,8 @@ export function generateSessionAnalyticsResponse(agent: string): SessionAnalytic
       medianDurationMs: durations.sort((a, b) => a - b)[Math.floor(durations.length / 2)],
     },
     llmCallTrend,
-    ...(supportsEvents ? { ...(supportsSkills ? { skillDistribution: [{ name: 'frontend-design', count: 12 }, { name: 'implement', count: 6 }] } : {}), toolDistribution: [{ name: 'Read', count: 42 }, { name: 'Edit', count: 31 }, { name: 'Bash', count: 19 }], userTurnDistribution: [{ bucket: '1–2', sessionCount: 4, percentage: 14.3 }, { bucket: '3–5', sessionCount: 8, percentage: 28.6 }, { bucket: '6–8', sessionCount: 10, percentage: 35.7 }, { bucket: '9–12', sessionCount: 6, percentage: 21.4 }] } : infersSkills ? { skillDistribution: [{ name: 'implement', count: 4 }, { name: 'diagnosing-bugs', count: 3 }], toolDistribution: [{ name: 'exec', count: 52 }, { name: 'apply_patch', count: 42 }] } : {}),
+    userTurnDistribution: supportsEvents ? [{ bucket: '1–2', sessionCount: 4, percentage: 14.3 }, { bucket: '3–5', sessionCount: 8, percentage: 28.6 }, { bucket: '6–8', sessionCount: 10, percentage: 35.7 }, { bucket: '9–12', sessionCount: 6, percentage: 21.4 }] : [],
+    ...(supportsEvents ? { ...(supportsSkills ? { skillDistribution: [{ name: 'frontend-design', count: 12 }, { name: 'implement', count: 6 }] } : {}), toolDistribution: [{ name: 'Read', count: 42 }, { name: 'Edit', count: 31 }, { name: 'Bash', count: 19 }] } : infersSkills ? { skillDistribution: [{ name: 'implement', count: 4 }, { name: 'diagnosing-bugs', count: 3 }], toolDistribution: [{ name: 'exec', count: 52 }, { name: 'apply_patch', count: 42 }] } : {}),
     durationTurnTrend: llmCallTrend.map((entry, index) => ({ date: entry.date, avgDurationMs: (16 + index * 2) * 60_000, ...(supportsEvents ? { avgUserTurnCount: 4 + index / 3 } : {}) })),
     sessions,
     pagination: {},

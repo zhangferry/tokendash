@@ -6,6 +6,7 @@ import { normalizePricingModel } from '../shared/modelPricing.js';
 import { readOpenCodeTranscripts, readPiTranscript, type TranscriptMessage } from './sessionTranscripts.js';
 import { structuredToolCall, type ToolCallRecord } from './analyticsParser.js';
 import { claudeMessageKey, claudeUsageLines } from './claudeUsageLines.js';
+import { activeSnapshots } from './sshStore.js';
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { homedir } from 'node:os';
@@ -17,6 +18,7 @@ import type {
   SessionEvent,
   SessionStatus,
   SessionSummary,
+  UsageReplaySession,
 } from '../shared/types.js';
 import { calculateCost as calculateClaudeCost, extractProjectName } from './claudeJsonlParser.js';
 import { parseAllSessions, scanCodexSessions, type ParsedSession } from './codexParser.js';
@@ -48,6 +50,8 @@ export interface SessionAnalyticsIndexedSession {
 
 interface SessionSource {
   sessions: SessionAnalyticsIndexedSession[];
+  /** Kept off the public event to avoid leaking request identifiers in session details. */
+  claudeRequests?: Map<string, SessionEvent>;
   capabilities: SessionAnalyticsCapabilities;
   indexedAt: string;
   sourceErrors?: { agent: string; message: string }[];
@@ -693,7 +697,7 @@ function mutableClaudeSession(map: Map<string, MutableClaudeSession>, id: string
   return created;
 }
 
-function claudeSessionsFromFile(filepath: string): MutableClaudeSession[] {
+function claudeSessionsFromFile(filepath: string, requests: Map<string, SessionEvent>): MutableClaudeSession[] {
   let raw = '';
   try {
     raw = readFileSync(filepath, 'utf8');
@@ -793,7 +797,7 @@ function claudeSessionsFromFile(filepath: string): MutableClaudeSession[] {
       session.models.add(model);
       session.totalTokens += totalTokens;
       session.totalCost += cost;
-      session.events.push({
+      const call: SessionEvent = {
         id: `llm-${session.events.length + 1}`,
         timestamp,
         type: 'llm_call',
@@ -801,7 +805,10 @@ function claudeSessionsFromFile(filepath: string): MutableClaudeSession[] {
         summary: reasoning || contentTypes.has('thinking') ? 'Model reasoning' : contentTypes.has('tool_use') ? 'Tool decision' : assistantText ? 'Model response generated' : 'Model inference',
         ...contentFields(reasoning),
         usage: { inputTokens, outputTokens, cacheReadTokens, totalTokens, cost },
-      });
+      };
+      session.events.push(call);
+      const key = entry.sessionId || entry.session_id ? claudeMessageKey(entry) : undefined;
+      if (key) requests.set(key, call);
     }
     if (assistantText) {
       session.events.push({
@@ -844,7 +851,8 @@ function claudeSessionsFromFile(filepath: string): MutableClaudeSession[] {
 }
 
 function loadClaudeSessions(files: string[]): SessionSource {
-  const mutable = files.flatMap(claudeSessionsFromFile);
+  const claudeRequests = new Map<string, SessionEvent>();
+  const mutable = files.flatMap(file => claudeSessionsFromFile(file, claudeRequests));
   const hasSkill = mutable.some(session => session.hasSkill);
   const hasToolResultSemantics = mutable.some(session => session.hasToolResultSemantics);
   const sessions = mutable.map((session): SessionAnalyticsIndexedSession => {
@@ -881,6 +889,7 @@ function loadClaudeSessions(files: string[]): SessionSource {
   });
   return {
     sessions,
+    claudeRequests,
     capabilities: {
       userTurns: true,
       skills: hasSkill,
@@ -1272,6 +1281,62 @@ export function getSessionAnalytics(agent: string, filters: SessionAnalyticsFilt
   const source = loadSource(agent, revision);
   const response = buildSessionAnalyticsResponse(source.sessions, source.capabilities, filters);
   return source.sourceErrors?.length ? { ...response, sourceErrors: source.sourceErrors, summary: { ...response.summary, costAvailable: false } } : response;
+}
+
+/** Rank local calls before pagination. A session may span several calendar days. */
+export function getUsageReplaySessions(
+  agent: 'codex' | 'claude',
+  date: string,
+  hour: number | undefined,
+  project: string | undefined,
+  metric: 'tokens' | 'cost',
+): UsageReplaySession[] {
+  const day = new Date(date + 'T00:00:00');
+  if (dailyKey(day) !== date) return [];
+  const start = day.getTime();
+  const end = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
+  const { sessions, claudeRequests } = loadSource(agent, getSessionAnalyticsSourceRevision(agent));
+  // Match mergeClaudeUsage without mixing remote events into local session details.
+  // Recheck active snapshots even when the local session index is unchanged.
+  const superseded = new Set<SessionEvent>();
+  if (claudeRequests?.size) {
+    for (const snapshot of activeSnapshots()) {
+      for (const remote of snapshot.claude) {
+        const local = remote.messageKey && claudeRequests.get(remote.messageKey);
+        if (local && local.usage && remote.outputTokens > local.usage.outputTokens) superseded.add(local);
+      }
+    }
+  }
+  const ranked: UsageReplaySession[] = [];
+  for (const { summary, events } of sessions) {
+    if (project && summary.project !== project && canonicalProjectName(summary.project || 'unknown') !== project) continue;
+    let row: UsageReplaySession | undefined;
+    for (const event of events) {
+      const { type, usage, timestamp, model } = event;
+      if (type !== 'llm_call' || !usage || superseded.has(event)) continue;
+      const time = Date.parse(timestamp);
+      if (!(time >= start && time < end)) continue;
+      // Check the wall clock after the day bounds to include both hours at fall-back.
+      if (hour !== undefined && new Date(time).getHours() !== hour) continue;
+      row ??= { session: summary, tokens: 0, cost: 0, calls: 0, models: [], firstCallAt: timestamp };
+      row.calls++;
+      row.tokens += usage.totalTokens;
+      if (usage.costAvailable === false || usage.cost === undefined || !Number.isFinite(usage.cost)) {
+        row.costAvailable = false;
+      } else {
+        row.cost += usage.cost;
+      }
+      if (model && !row.models.includes(model)) row.models.push(model);
+      row.firstCallAt = earlierTimestamp(row.firstCallAt, timestamp);
+    }
+    if (row) ranked.push(row);
+  }
+  return ranked.sort((a, b) => {
+    if (metric === 'cost' && (a.costAvailable === false) !== (b.costAvailable === false)) {
+      return a.costAvailable === false ? 1 : -1;
+    }
+    return b[metric] - a[metric] || a.session.id.localeCompare(b.session.id);
+  }).slice(0, 3);
 }
 
 export function invalidateSessionAnalyticsSource(agent?: string): void {

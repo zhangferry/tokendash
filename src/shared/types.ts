@@ -214,6 +214,36 @@ export interface SessionSummary extends CostAvailability {
   totalCost: number;
 }
 
+export interface UsageReplayHour extends CostAvailability {
+  hour: number;
+  tokens: number;
+  cost: number;
+}
+
+export interface UsageReplayDevice {
+  /** Empty for the computer running TokenDash. */
+  host: string;
+  lastSync?: string;
+  error?: string;
+  hours: UsageReplayHour[];
+}
+
+/** The summary identifies the full session. Usage here covers only the selected interval. */
+export interface UsageReplaySession extends CostAvailability {
+  session: SessionSummary;
+  tokens: number;
+  cost: number;
+  calls: number;
+  models: string[];
+  firstCallAt: string;
+}
+
+export interface UsageReplayResponse {
+  devices: UsageReplayDevice[];
+  sessions: UsageReplaySession[];
+  sessionsUnavailable?: boolean;
+}
+
 export interface SessionEvent {
   id: string;
   /** Correlates a tool invocation with its eventual result when the source supports it. */

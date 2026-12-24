@@ -7,6 +7,7 @@ import { getProjects } from './projects.js';
 import { getBlocks } from './blocks.js';
 import { getAnalytics } from './analytics.js';
 import { getSessionAnalyticsRoute, getSessionDetailRoute } from './sessionAnalytics.js';
+import { getUsageReplay } from './usageReplay.js';
 import { detectAvailableAgents } from '../agentDetection.js';
 import { quotaService } from '../quota/index.js';
 import type { QuotaProviderId } from '../quota/index.js';
@@ -170,6 +171,7 @@ export function registerApiRoutes(router: Router, appInfo: AppInfo): void {
   router.get('/blocks', getBlocks);
   router.get('/analytics', getAnalytics);
   router.get('/session-analytics', getSessionAnalyticsRoute);
+  router.get('/usage-replay', getUsageReplay);
   router.get('/sessions/:id', getSessionDetailRoute);
   router.get('/quota', getQuota);
   router.post('/quota/validate', validateQuotaCredential);

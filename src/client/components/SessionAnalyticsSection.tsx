@@ -267,7 +267,7 @@ function TaskInputPanel({ group, contextEvents, contextOpen, unchangedFromTask, 
   </section>;
 }
 
-function DetailDialog({ agent, session, onClose, restoreFocus }: { agent: string; session: SessionSummary; onClose: () => void; restoreFocus: () => void }) {
+export function DetailDialog({ agent, session, initialCallAt, onClose, restoreFocus }: { agent: string; session: SessionSummary; initialCallAt?: string; onClose: () => void; restoreFocus: () => void }) {
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -295,7 +295,13 @@ function DetailDialog({ agent, session, onClose, restoreFocus }: { agent: string
   useEffect(() => { void load(false); }, [agent, session.id]);
   useEffect(() => {
     dialogRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { onClose(); restoreFocus(); } };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      // The same key must not dismiss the replay dialog restored underneath.
+      event.preventDefault();
+      onClose();
+      restoreFocus();
+    };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose, restoreFocus]);
@@ -304,7 +310,10 @@ function DetailDialog({ agent, session, onClose, restoreFocus }: { agent: string
   const inferredSkills = detail?.capabilities.skillSemantics === 'inferred';
   const mixedSkills = detail?.capabilities.skillSemantics === 'mixed';
   const groups = useMemo(() => taskGroups(events), [events]);
-  const activeGroup = groups.find(group => group.id === selectedTask) || groups[0];
+  const replayGroup = initialCallAt && !selectedTask
+    ? groups.find(group => group.events.some(event => event.type === 'llm_call' && event.timestamp === initialCallAt))
+    : undefined;
+  const activeGroup = groups.find(group => group.id === selectedTask) || replayGroup || groups[0];
   const activeGroupIndex = activeGroup ? groups.indexOf(activeGroup) : -1;
   const inputContexts = useMemo(() => taskInputContexts(events, groups), [events, groups]);
   const activeInputContext = activeGroupIndex >= 0 ? inputContexts[activeGroupIndex] : undefined;

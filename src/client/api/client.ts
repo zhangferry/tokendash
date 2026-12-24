@@ -1,5 +1,5 @@
 import { projectName } from '../../shared/projectNames.js';
-import type { DailyResponse, MonthlyResponse, SessionResponse, ProjectsResponse, BlocksResponse, AnalyticsResponse, AppSettingsResponse, SessionAnalyticsResponse, SessionDetail, SshDeviceStatus } from '../../shared/types.js';
+import type { DailyResponse, MonthlyResponse, SessionResponse, ProjectsResponse, BlocksResponse, AnalyticsResponse, AppSettingsResponse, SessionAnalyticsResponse, SessionDetail, SshDeviceStatus, UsageReplayResponse } from '../../shared/types.js';
 import { mergeDailyResponses, mergeAnalytics, mergeProjects } from '../utils/agentAggregation.js';
 
 const BASE = '/api';
@@ -230,4 +230,20 @@ export async function updateBillingExchangeRate(exchangeRate: number): Promise<A
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Failed to save the exchange rate');
   return data;
+}
+
+export async function fetchUsageReplay(
+  agent: 'codex' | 'claude',
+  date: string,
+  hour: number | undefined,
+  project: string,
+  metric: 'tokens' | 'cost',
+  signal: AbortSignal,
+): Promise<UsageReplayResponse> {
+  const params = new URLSearchParams({ agent, date, metric });
+  if (project) params.set('project', project);
+  if (hour !== undefined) params.set('hour', String(hour));
+  const response = await fetch(`${BASE}/usage-replay?${params}`, { signal });
+  if (!response.ok) throw await responseError(response, 'Could not load usage replay');
+  return response.json();
 }

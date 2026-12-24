@@ -474,6 +474,24 @@ export function getProjectsResponse(tz = DEFAULT_TZ): ProjectsResponse {
   return { projects };
 }
 
+/** Read reconciled, already priced minute buckets without re-parsing each project. */
+export function* claudeUsageForReplay(start: number, end: number, project?: string) {
+  const date = getDateKey(start);
+  const selected = project && extractProjectName(project);
+  for (const summary of loadClaudeAggregates(DEFAULT_TZ)) {
+    if (!summary.daily[date]) continue;
+    for (const [name, minutes] of Object.entries(summary.projectBlocks)) {
+      if ((selected && name !== selected) || !summary.projects[name][date]) continue;
+      for (const minute in minutes) {
+        const timestamp = Number(minute) * 60_000;
+        if (timestamp < start || timestamp >= end) continue;
+        const bucket = minutes[minute];
+        yield { project: name, timestamp, tokens: bucket.totalTokens, cost: bucket.totalCost };
+      }
+    }
+  }
+}
+
 export function getBlocksResponse(
   project?: string | null,
   tz = DEFAULT_TZ,

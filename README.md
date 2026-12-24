@@ -68,6 +68,13 @@ To investigate a spike, select a tool and project, then compare **Tokens**, **Co
 - Choose English or 简体中文 and display costs in USD or CNY. Simplified Chinese defaults to CNY using the exchange rate in **Settings**.
 - [Include Codex and Claude Code usage from other devices](#ssh-devices) and compare their tokens and costs over the selected period.
 
+### Usage replay
+
+In the Codex or Claude Code dashboard, select **Usage replay** on the model trend chart to open the busiest day in the selected range. In **Today**, it opens the peak hour. Click a chart bar to inspect a different day or hour. Switching between **Tokens** and **Cost** changes how sessions are ranked.
+
+- Select an hour in the timeline to compare the local computer and enabled SSH devices. Check the last sync time for stale snapshots. The timeline uses the dashboard computer's clock and combines repeated hours when daylight saving time ends.
+- Open one of the top three local sessions to jump to the task containing its first model call in that interval. Only calls in the selected period contribute to the ranking and its share of local usage. Remote conversations stay on their devices.
+
 ### SSH Devices
 
 Open **Settings → SSH devices** in the dashboard, or **Settings → Data Sources → SSH Devices** in the desktop app. Enter an existing SSH alias such as `dev-box` or an address such as `me@workstation` and choose **Connect and add**. You can start with an empty local profile.

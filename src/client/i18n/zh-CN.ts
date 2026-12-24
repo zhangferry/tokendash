@@ -457,7 +457,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'popover.settings.backgroundRefresh': '后台刷新',
   'popover.settings.refresh.10m': '10 分钟',
   'popover.settings.refresh.30m': '30 分钟',
-  'popover.settings.refresh.1h': '1 小时（低功耗）',
+  'popover.settings.refresh.1h': '1 小时',
   'popover.settings.appearance': '外观',
   'popover.settings.appearance.system': '跟随系统',
   'popover.settings.appearance.light': '浅色',

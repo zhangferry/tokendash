@@ -36,7 +36,7 @@ struct SettingsRow<Trailing: View>: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
-            Spacer(minLength: 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
             trailing
         }
         .padding(.vertical, 8)

@@ -78,40 +78,19 @@ struct SettingsView: View {
                     ))
                 }
                 SettingsRow(icon: "arrow.clockwise", title: L10n.t(.backgroundRefresh), showDivider: true) {
-                    Picker("", selection: $settings.refreshInterval) {
-                        ForEach(SettingsStore.RefreshInterval.allCases) { interval in
-                            Text(interval.label).tag(interval)
+                    settingsPicker(.backgroundRefresh, selection: $settings.refreshInterval, label: \.label)
+                        .onChange(of: settings.refreshInterval) { _, _ in
+                            state.badgeUpdater?.applyRefreshIntervalChange()
                         }
-                    }
-                    .pickerStyle(.menu).controlSize(.small).labelsHidden()
-                    .fixedSize()
-                    .frame(width: 150, alignment: .trailing)
-                    .onChange(of: settings.refreshInterval) { _, _ in
-                        state.badgeUpdater?.applyRefreshIntervalChange()
-                    }
                 }
                 SettingsRow(icon: "circle.lefthalf.filled", title: L10n.t(.appearance), showDivider: true) {
-                    Picker("", selection: $settings.appearance) {
-                        ForEach(SettingsStore.Appearance.allCases) { a in
-                            Text(a.label).tag(a)
-                        }
-                    }
-                    .pickerStyle(.menu).controlSize(.small).labelsHidden()
-                    .fixedSize()
-                    .frame(width: 150, alignment: .trailing)
+                    settingsPicker(.appearance, selection: $settings.appearance, label: \.label)
                 }
                 SettingsRow(icon: "globe", title: L10n.t(.language), showDivider: false) {
-                    Picker("", selection: $settings.language) {
-                        ForEach(AppLanguage.allCases) { language in
-                            Text(language.label).tag(language)
+                    settingsPicker(.language, selection: $settings.language, label: \.label)
+                        .onChange(of: settings.language) { _, _ in
+                            state.badgeUpdater?.persistLanguage()
                         }
-                    }
-                    .pickerStyle(.menu).controlSize(.small).labelsHidden()
-                    .fixedSize()
-                    .frame(width: 150, alignment: .trailing)
-                    .onChange(of: settings.language) { _, _ in
-                        state.badgeUpdater?.persistLanguage()
-                    }
                 }
             }
         }
@@ -124,17 +103,13 @@ struct SettingsView: View {
             SettingsSectionHeader(title: L10n.t(.dataSources))
             SettingsCard {
                 SettingsRow(icon: "folder.badge.gearshape", title: L10n.t(.codexDataPaths)) {
-                    Button(L10n.t(.configure)) { showCodexDataSourcesSheet = true }
-                        .font(.system(size: 11, weight: .medium))
-                        .controlSize(.small)
+                    settingsButton(.configure) { showCodexDataSourcesSheet = true }
                 }
                 SettingsRow(icon: "network", title: L10n.t(.sshDevices), showDivider: false) {
-                    Button(L10n.t(.configure)) {
+                    settingsButton(.configure) {
                         guard let url = dashboardURL(port: state.daemonPort, fragment: "ssh-devices") else { return }
                         NSWorkspace.shared.open(url)
                     }
-                    .font(.system(size: 11, weight: .medium))
-                    .controlSize(.small)
                     .disabled(!state.isDaemonReady)
                     .help(state.isDaemonReady ? L10n.t(.openWebDashboard) : L10n.t(.startingService))
                 }
@@ -149,9 +124,7 @@ struct SettingsView: View {
             SettingsSectionHeader(title: L10n.t(.codingPlans))
             SettingsCard {
                 SettingsRow(icon: "key.fill", title: codingPlansTitle, showDivider: false) {
-                    Button(L10n.t(.manage)) { showCredentialSheet = true }
-                        .font(.system(size: 11, weight: .medium))
-                        .controlSize(.small)
+                    settingsButton(.manage) { showCredentialSheet = true }
                 }
             }
         }
@@ -197,9 +170,7 @@ struct SettingsView: View {
             SettingsSectionHeader(title: L10n.t(.aboutUpdates))
             SettingsCard {
                 SettingsRow(icon: "tag", title: L10n.t(.version, state.appVersion), showDivider: true) {
-                    Button(L10n.t(.checkForUpdates)) { UpdaterController.shared.checkForUpdates() }
-                        .font(.system(size: 11, weight: .medium))
-                        .controlSize(.small)
+                    settingsButton(.checkForUpdates) { updater.checkForUpdates() }
                         .disabled(!updater.canCheckForUpdates)
                 }
                 SettingsRow(icon: "checkmark.circle", title: L10n.t(.autoUpdateChecks), showDivider: true) {
@@ -210,9 +181,7 @@ struct SettingsView: View {
                 }
                 linkRow(icon: "globe", title: L10n.t(.githubRepository), url: "https://github.com/zhangferry/tokendash", divider: true)
                 SettingsRow(icon: "xmark.circle", title: L10n.t(.quitTokenDash), showDivider: false) {
-                    Button(L10n.t(.quit)) { NSApp.terminate(nil) }
-                        .font(.system(size: 11, weight: .medium))
-                        .controlSize(.small)
+                    settingsButton(.quit) { NSApp.terminate(nil) }
                         .foregroundStyle(.red)
                 }
             }
@@ -247,6 +216,33 @@ struct SettingsView: View {
     }
 
     // MARK: - Helpers
+
+    @ViewBuilder
+    private func settingsPicker<Value: CaseIterable & Hashable>(
+        _ title: L10n.Key, selection: Binding<Value>, label: KeyPath<Value, String>
+    ) -> some View {
+        let picker = Picker(L10n.t(title), selection: selection) {
+            ForEach(Array(Value.allCases), id: \.self) { value in
+                Text(value[keyPath: label]).tag(value)
+            }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .controlSize(.small)
+        .frame(width: L10n.language == .zhHans ? 88 : 116, alignment: .trailing)
+
+        if #available(macOS 26, *) {
+            picker.buttonSizing(.flexible)
+        } else {
+            picker
+        }
+    }
+
+    private func settingsButton(_ title: L10n.Key, action: @escaping () -> Void) -> some View {
+        Button(L10n.t(title), action: action)
+            .font(.system(size: 11, weight: .medium))
+            .controlSize(.small)
+    }
 
     private func setLaunchAtLogin(_ enabled: Bool) {
         do {

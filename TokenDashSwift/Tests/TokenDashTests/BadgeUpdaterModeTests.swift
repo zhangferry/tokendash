@@ -289,7 +289,10 @@ final class BadgeUpdaterModeTests: XCTestCase {
             SettingsStore.RefreshInterval.allCases.map(\.rawValue),
             [10 * 60, 30 * 60, 60 * 60].map(Double.init)
         )
-        XCTAssertEqual(SettingsStore.RefreshInterval.oneHour.label, "1 hour (Low Power)")
+        XCTAssertEqual(
+            SettingsStore.RefreshInterval.allCases.map(\.label),
+            L10n.language == .zhHans ? ["10 分钟", "30 分钟", "1 小时"] : ["10m", "30m", "1h"]
+        )
         XCTAssertNil(SettingsStore.RefreshInterval(rawValue: 30), "legacy badge cadence should fall back to the one-hour default")
     }
 

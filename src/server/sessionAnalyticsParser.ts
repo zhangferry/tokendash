@@ -8,7 +8,7 @@ import { structuredToolCall, type ToolCallRecord } from './analyticsParser.js';
 import { claudeMessageKey, claudeUsageLines } from './claudeUsageLines.js';
 import { activeSnapshots } from './sshStore.js';
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { homedir } from 'node:os';
 import type {
   SessionAnalyticsCapabilities,
@@ -362,9 +362,12 @@ function findJsonlFiles(directory: string): string[] {
   return files;
 }
 
+function claudeProjectsDir(): string {
+  return join(process.env.CLAUDE_HOME || join(homedir(), '.claude'), 'projects');
+}
+
 function claudeFiles(): string[] {
-  const claudeHome = process.env.CLAUDE_HOME || join(homedir(), '.claude');
-  return findJsonlFiles(join(claudeHome, 'projects')).sort();
+  return findJsonlFiles(claudeProjectsDir()).sort();
 }
 
 /** A revision is source metadata only; neither contents nor paths are sent to clients. */
@@ -705,7 +708,8 @@ function claudeSessionsFromFile(filepath: string, requests: Map<string, SessionE
     return [];
   }
 
-  const projectDir = basename(join(filepath, '..'));
+  // Match the usage index even for <project>/<session>/subagents/*.jsonl.
+  const projectDir = relative(claudeProjectsDir(), dirname(filepath)).split(sep, 1)[0] || basename(dirname(filepath));
   const project = extractProjectName(projectDir);
   const fallbackId = basename(filepath, '.jsonl');
   const sessions = new Map<string, MutableClaudeSession>();

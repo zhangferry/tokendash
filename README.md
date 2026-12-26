@@ -187,6 +187,12 @@ shows the issue. If a plan refresh fails, the panel keeps the previous limits
 and shows when they were last updated.
 TokenDash stores credentials for other providers locally in `~/.tokendash/credentials.json`.
 
+#### Reading the quota bars
+
+The solid part shows actual usage. Stripes show how much more you could use now while keeping pace with the time elapsed since the last reset. For example, halfway through a week with 30% used, the weekly bar shows 20% in stripes. If you've already used 50% or more, there are no stripes.
+
+When both limits are known, TokenDash converts that weekly margin into five-hour units, up to the remaining five-hour balance. When only percentages are available, it uses the five-hour clock until it observes at least three consistent changes for the same plan and model group. A zero weekly margin always stops the five-hour stripes. Estimates reset each week. TokenDash stores the samples locally in `~/.tokendash/quota-ratios-v1.json`.
+
 #### Codex plan discovery
 
 Standard installations need no extra settings. TokenDash uses the login in

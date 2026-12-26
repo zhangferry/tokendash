@@ -193,6 +193,31 @@ final class BadgeUpdaterModeTests: XCTestCase {
         XCTAssertNotNil(state.lastUpdatedAt, "queued popover refresh should record the throttle timestamp")
     }
 
+    func testReopeningPopoverAdvancesCachedQuotaWithoutFetching() async throws {
+        let state = AppState()
+        let mock = MockAPIClient()
+        var now = Date(timeIntervalSinceReferenceDate: 1_000)
+        let updater = BadgeUpdater(state: state, client: mock, now: { now })
+        state.lastUpdatedAt = now
+        let limit = QuotaWindow(id: "5h", label: "5h", usedPercent: 40, remainingPercent: 60,
+                                used: nil, limit: nil, durationMins: 300,
+                                resetsAt: ISO8601DateFormatter().string(from: now.addingTimeInterval(7200)),
+                                isUnlimited: nil, modelName: nil)
+        state.quotas = [QuotaSnapshot(provider: "glm", displayName: "GLM", planName: nil,
+                                      fetchedAt: ISO8601DateFormatter().string(from: now), freshness: "cached",
+                                      windows: [limit], status: .init(state: "ok", message: nil, category: nil))]
+        for expected in [20.0, 21.0] {
+            let refreshed = await updater.refreshOnPopoverOpenIfNeeded()
+            XCTAssertFalse(refreshed)
+            let plans = PanelLayout(state: state).plans
+            let row = try XCTUnwrap(plans.rows.first)
+            XCTAssertEqual(row.paceHeadroom(for: limit, at: plans.displayTime), expected)
+            now.addTimeInterval(180)
+        }
+        let counts = await mock.snapshot()
+        XCTAssertEqual(counts.quota, 0)
+    }
+
     func testPopoverRefreshIsThrottledForThirtyMinutes() async throws {
         let state = AppState()
         let mock = MockAPIClient()

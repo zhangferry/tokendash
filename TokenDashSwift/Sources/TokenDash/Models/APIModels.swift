@@ -139,6 +139,7 @@ struct QuotaWindow: Codable, Identifiable {
     let resetsAt: String?
     let isUnlimited: Bool?
     let modelName: String?
+    var estimatedWeeklyToFiveHourRatio: Double?
 }
 
 struct QuotaProviderStatus: Codable {

@@ -285,11 +285,13 @@ import AppKit
     /// regardless of whether it came from a manual click, the background timer,
     /// or a previous popover open.
     func refreshOnPopoverOpenIfNeeded() async -> Bool {
+        // The panel is reused. Advance its clock even if the data request is skipped.
+        let currentTime = now()
+        state.quotaDisplayTime = currentTime
         if state.isRefreshing {
             pendingFreshPopoverRefresh = true
             return false
         }
-        let currentTime = now()
         let throttle: TimeInterval = SettingsStore.shared.hourlyRange == .oneDay
             ? popoverRefreshInterval
             : min(popoverRefreshInterval, 5 * 60)
@@ -511,6 +513,7 @@ import AppKit
             let quotaResp = try await api.getQuota(refresh: force)
             guard generation == quotaGeneration else { return }
             let merged = retainUsableQuotas(quotaResp.providers, previous: state.quotas)
+            state.quotaDisplayTime = now()
             state.quotas = merged
             state.quotaLoadState = .loaded
             let current = merged.filter { snapshot in

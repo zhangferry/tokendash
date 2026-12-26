@@ -34,6 +34,7 @@ import Combine
     var models: [ModelRow] = []
     var trend: [TrendPoint] = []
     var quotas: [QuotaSnapshot] = []
+    var quotaDisplayTime = Date()
     enum QuotaLoadState { case loading, loaded, failed }
     var quotaLoadState: QuotaLoadState = .loading
 

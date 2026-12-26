@@ -1,5 +1,10 @@
 # Changelog
 
+### v1.15.0
+- **Usage replay** — select a day or hour in the Codex or Claude Code dashboard to see which devices drove a spike in tokens or cost. Open one of the top three local sessions to jump to the relevant task. Remote conversations stay on their devices.
+- **Five-hour and weekly pacing** — solid bars show actual usage. Stripes show how much more you could use now while staying on an even pace until reset. The estimate updates when you open the menu.
+- **Linked plan limits** — when a plan reports both limits, TokenDash uses the weekly allowance to calculate how much of the five-hour balance you can use. For providers such as Antigravity, it estimates the ratio separately for each model group after at least three consistent usage changes. Samples stay on your computer and reset each week.
+
 ### v1.14.1
 - **Consistent daily totals** — local and SSH usage now follow the calendar of the computer running TokenDash. Fixed date labels, filters and activity charts around midnight and daylight saving changes.
 - **Faster Codex session indexing** — opening session analytics no longer scans the entire log directory for each conversation. Incremental refreshes reuse unchanged entries.

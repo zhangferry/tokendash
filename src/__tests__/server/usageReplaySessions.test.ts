@@ -46,6 +46,15 @@ function call(sessionId: string, hour: number, input: number, output = 0, minute
 }
 
 describe('usage replay session ranking', () => {
+  it('keeps nested Claude subagents in the same project as the device totals', () => {
+    write('claude/projects/-workspace-app/parent/subagents', 'agent-a', [call('child', 10, 50)]);
+    write('claude/projects/-workspace-other/parent/subagents', 'agent-b', [call('other', 10, 100)]);
+    expect(getUsageReplaySessions('claude', date, 10, 'app', 'tokens')).toMatchObject([
+      { session: { id: 'child', project: 'app' }, tokens: 50 },
+    ]);
+    expect(getUsageReplaySessions('claude', date, 10, 'subagents', 'tokens')).toEqual([]);
+  });
+
   it('attributes only local calls inside the selected hour and keeps the original summary for details', () => {
     write('claude/projects/-workspace-app', 'private-source', [
       { sessionId: 'midnight', timestamp: stamp(-1), type: 'user', message: { content: 'Fix the date labels' } },

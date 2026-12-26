@@ -22,7 +22,7 @@ interface GlmLimit {
   unit?: number;        // 3 = hour, 5 = month, 6 = week (observed from GLM monitor API)
   number?: number;      // window size in the given unit
   percentage?: number;
-  usage?: number;        // total (for TIME_LIMIT / MCP)
+  usage?: number;        // total, typically only supplied for TIME_LIMIT / MCP
   currentValue?: number; // used (for TIME_LIMIT / MCP)
   remaining?: number;
   nextResetTime?: number; // unix seconds
@@ -34,6 +34,14 @@ interface GlmQuotaResponse {
   success?: boolean;
   data?: { limits?: GlmLimit[]; level?: string };
 }
+
+// Personal GLM plans report percentages, often without the underlying credit
+// limits. Team plans use different ratios. See https://docs.bigmodel.cn/cn/coding-plan/overview
+const personalCredits = new Map<string, Record<string, number>>([
+  ['lite', { glm_5h: 2_000, glm_weekly: 10_000 }],
+  ['pro', { glm_5h: 12_000, glm_weekly: 60_000 }],
+  ['max', { glm_5h: 28_000, glm_weekly: 140_000 }],
+]);
 
 export const glmAdapter: QuotaAdapter = {
   provider: 'glm',
@@ -75,13 +83,21 @@ export const glmAdapter: QuotaAdapter = {
     // are not a safe discriminator for the window kind.
     const tokenLimits = limits
       .filter((l) => l.type === 'TOKENS_LIMIT' && typeof l.percentage === 'number');
+    // A partially reported pair may use different units from the plan table.
+    const credits = tokenLimits.some(l => l.usage != null)
+      ? undefined : personalCredits.get(data.data?.level?.trim().toLowerCase() ?? '');
     tokenLimits.forEach((l, i) => {
       const kind = tokenWindowKind(l, i);
+      const limit = l.usage ?? credits?.[kind.id];
       windows.push(windowFromPercent(
         kind.id,
         kind.label,
         l.percentage ?? 0,
-        { durationMins: kind.durationMins, resetsAt: unixToIso(l.nextResetTime) },
+        {
+          durationMins: kind.durationMins,
+          resetsAt: unixToIso(l.nextResetTime),
+          limit: limit != null && Number.isSafeInteger(limit) && limit > 0 ? limit : undefined,
+        },
       ));
     });
 

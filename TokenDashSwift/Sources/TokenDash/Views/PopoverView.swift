@@ -8,7 +8,7 @@ struct PanelLayout {
     let height: CGFloat
 
     init(state: AppState) {
-        plans = CodingPlanSection(quotas: state.quotas)
+        plans = CodingPlanSection(quotas: state.quotas, displayTime: state.quotaDisplayTime)
         showCost = state.quotaLoadState == .loaded && plans.rows.isEmpty && state.todaySummary?.costAvailable == true
         warning = state.errorMessage ?? (state.quotaLoadState == .failed && plans.rows.isEmpty
             ? L10n.t(.quotaUnavailable) : nil)

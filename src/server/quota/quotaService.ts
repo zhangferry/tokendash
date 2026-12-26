@@ -10,6 +10,7 @@ import type { QuotaAdapter, QuotaAdapterRegistry } from './adapter.js';
 import { QuotaError } from './adapter.js';
 import { QuotaCache } from './cache.js';
 import { validateQuotaSnapshot } from './schemas.js';
+import { QuotaRatioEstimator } from './ratioEstimator.js';
 
 /**
  * Deep quota service. Owns discovery, concurrency, deduplication, caching,
@@ -29,6 +30,7 @@ export class QuotaService {
     private readonly cache: QuotaCache = new QuotaCache(),
     private readonly configuredCache: QuotaProviderId[] | null = null,
     fetchTimeoutMs = 8_000,
+    private readonly ratios = new QuotaRatioEstimator(),
   ) {
     this.fetchTimeoutMs = fetchTimeoutMs;
   }
@@ -153,10 +155,10 @@ export class QuotaService {
         adapter.provider,
       );
       const validated = validateQuotaSnapshot(snapshot);
-      if ((this.fetchGeneration.get(adapter.provider) ?? 0) === generation) {
-        this.cache.set(validated);
-      }
-      return validated;
+      if ((this.fetchGeneration.get(adapter.provider) ?? 0) !== generation) return validated;
+      const current = this.ratios.observe(validated);
+      this.cache.set(current);
+      return current;
     } catch (err) {
       return this.handleFailure(adapter, err);
     }

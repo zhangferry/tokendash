@@ -442,6 +442,7 @@ body {
 }
 
 .chip-track {
+  position: relative;
   height: 4px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--fg) 10%, transparent);
@@ -452,6 +453,15 @@ body {
   height: 100%;
   border-radius: 999px;
   transition: width 0.4s ease-out;
+}
+
+.chip-pace {
+  /* Anchor to real usage, independent of the solid bar's 1.5% minimum. */
+  position: absolute;
+  inset-block: 0;
+  background: repeating-linear-gradient(120deg, currentColor 0 1.5px, transparent 1.5px 3.7px);
+  opacity: 0.8;
+  transition: left 0.4s ease-out, width 0.4s ease-out;
 }
 
 .chip-reset {

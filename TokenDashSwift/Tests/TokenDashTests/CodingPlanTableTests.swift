@@ -2,9 +2,11 @@ import XCTest
 @testable import TokenDash
 
 final class CodingPlanTableTests: XCTestCase {
-    private func window(_ id: String, label: String, mins: Int?, used: Double, model: String? = nil) -> QuotaWindow {
-        QuotaWindow(id: id, label: label, usedPercent: used, remainingPercent: 100 - used,
-                    used: nil, limit: nil, durationMins: mins, resetsAt: nil, isUnlimited: nil, modelName: model)
+    private func window(_ id: String, label: String, mins: Int?, used: Double, model: String? = nil,
+                        reset: String? = nil, unlimited: Bool? = nil, remaining: Double? = nil,
+                        limit: Int? = nil) -> QuotaWindow {
+        QuotaWindow(id: id, label: label, usedPercent: used, remainingPercent: remaining ?? 100 - used,
+                    used: nil, limit: limit, durationMins: mins, resetsAt: reset, isUnlimited: unlimited, modelName: model)
     }
 
     private func quota(_ provider: String, name: String, plan: String? = nil,
@@ -17,6 +19,141 @@ final class CodingPlanTableTests: XCTestCase {
     func testQuotaPercentDoesNotRoundPartialUsageToEmptyOrExhausted() {
         XCTAssertEqual([0, 0.4, 1, 50.2, 99, 99.8, 100].map(CodingPlanSection.quotaPercent),
                        ["0%", "<1%", "1%", "50%", "99%", ">99%", "100%"])
+    }
+
+    func testHatchingFillsOnlyTheGapBetweenUsageAndElapsedTime() throws {
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-22T14:00:00Z"))
+        let reset = "2026-12-22T16:00:00Z"
+        let short = window("a", label: "Primary", mins: 300, used: 40, reset: reset)
+        let week = window("b", label: "Secondary", mins: 10080, used: 1, reset: "2026-12-22T15:00:00.000Z")
+        let plan = quota("codex", name: "Codex", windows: [short, week])
+        let row = try XCTUnwrap(CodingPlanSection(quotas: [plan]).rows.first)
+        XCTAssertEqual(row.paceHeadroom(for: week, at: now), 98.40476, accuracy: 0.00001)
+        XCTAssertEqual(row.paceHeadroom(for: short, at: now), 20)
+        XCTAssertEqual(row.paceHeadroom(for: short, at: now.addingTimeInterval(1800)), 30)
+        XCTAssertEqual(row.paceHeadroom(for: short, at: now.addingTimeInterval(5400)), 50)
+        XCTAssertEqual(row.paceHeadroom(for: short, at: now.addingTimeInterval(7200)), 0)
+        let stale = try XCTUnwrap(CodingPlanSection(quotas: [plan.stale()]).rows.first)
+        XCTAssertEqual(stale.paceHeadroom(for: week, at: now), 0)
+    }
+
+    func testWeeklyHeadroomFollowsTheClockAndShrinksWithUsage() throws {
+        let reset = "2026-12-27T10:00:00Z"
+        let end = try XCTUnwrap(ISO8601DateFormatter().date(from: reset))
+        func weekly(_ used: Double) -> QuotaWindow {
+            window("week", label: "Weekly", mins: 10080, used: used, reset: reset)
+        }
+        let plan = quota("glm", name: "GLM", windows: [weekly(55)])
+        let row = try XCTUnwrap(CodingPlanSection(quotas: [plan]).rows.first)
+        func headroom(_ hoursLeft: Double, used: Double) -> Double {
+            row.paceHeadroom(for: weekly(used), at: end.addingTimeInterval(-hoursLeft * 3600))
+        }
+        XCTAssertEqual(headroom(169, used: 0), 0)
+        XCTAssertEqual(headroom(168, used: 0), 0)
+        XCTAssertEqual(headroom(84, used: 20), 30)
+        XCTAssertEqual(headroom(84, used: 50), 0)
+        XCTAssertEqual(headroom(84, used: 60), 0)
+        XCTAssertEqual(headroom(35.53, used: 55), 23.85, accuracy: 0.005)
+        XCTAssertEqual(headroom(24, used: 50), 35.71429, accuracy: 0.00001)
+        XCTAssertEqual(headroom(0, used: 1), 0)
+    }
+
+    func testPaceHeadroomRespectsWindowTypeAndRemainingBalance() throws {
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-22T14:00:00Z"))
+        let reset = "2026-12-22T16:00:00Z"
+        let legacy = window("a", label: "Weekly · Opus", mins: nil, used: 0, reset: reset)
+        let plan = quota("claude", name: "Claude", windows: [legacy])
+        let row = try XCTUnwrap(CodingPlanSection(quotas: [plan]).rows.first)
+        func headroom(_ limit: QuotaWindow) -> Double { row.paceHeadroom(for: limit, at: now) }
+        XCTAssertEqual(headroom(legacy), 98.80952, accuracy: 0.00001)
+        XCTAssertEqual(headroom(window("b", label: "5-Hour", mins: nil, used: 40, reset: reset, remaining: 2)), 2)
+        XCTAssertEqual(headroom(window("c", label: "5h", mins: 300, used: 99.8, reset: reset, remaining: 1)), 0)
+        for limit in [
+            window("d", label: "Weekly", mins: 43200, used: 10, reset: reset),
+            window("e", label: "Monthly", mins: nil, used: 20, reset: reset),
+            window("f", label: "5h", mins: 300, used: 10, reset: nil),
+            window("g", label: "5h", mins: 300, used: 10, reset: "invalid"),
+            window("h", label: "5h", mins: 300, used: 100, reset: reset),
+            window("i", label: "5h", mins: 300, used: 0, reset: reset, unlimited: true)
+        ] {
+            XCTAssertEqual(headroom(limit), 0, limit.id)
+        }
+    }
+
+    func testFiveHourHeadroomUsesAvailableWeeklyCreditsEvenWithoutShortReset() throws {
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-22T14:00:00Z"))
+        func allowance(used: Double, weeklyUsed: Double, reset: String? = nil, stale: Bool = false) throws -> Double {
+            let short = window("short", label: "5h", mins: 300, used: used, reset: reset, limit: 12_000)
+            let week = window("week", label: "Weekly", mins: 10080, used: weeklyUsed,
+                              reset: "2026-12-23T14:00:00Z", limit: 60_000)
+            let plan = quota("glm", name: "GLM", windows: [short, week])
+            let row = try XCTUnwrap(CodingPlanSection(quotas: [stale ? plan.stale() : plan]).rows.first)
+            return row.paceHeadroom(for: short, at: now)
+        }
+        XCTAssertEqual(try allowance(used: 0, weeklyUsed: 56), 100)
+        XCTAssertEqual(try allowance(used: 30, weeklyUsed: 56, reset: "2026-12-22T18:00:00Z"), 70)
+        XCTAssertEqual(try allowance(used: 30, weeklyUsed: 80), 28.57143, accuracy: 0.00001)
+        XCTAssertEqual(try allowance(used: 0, weeklyUsed: 90, reset: "2026-12-22T15:00:00Z"), 0)
+        XCTAssertEqual(try allowance(used: 100, weeklyUsed: 56), 0)
+        XCTAssertEqual(try allowance(used: 0, weeklyUsed: 56, reset: "2026-12-22T13:00:00Z"), 0)
+        XCTAssertEqual(try allowance(used: 0, weeklyUsed: 56, reset: "invalid"), 0)
+        XCTAssertEqual(try allowance(used: 0, weeklyUsed: 56, stale: true), 0)
+    }
+
+    func testFiveHourHeadroomOnlyUsesAnUnambiguousComparableWeek() throws {
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-22T14:00:00Z"))
+        let short = window("short", label: "5h", mins: 300, used: 40, reset: "2026-12-22T16:00:00Z", limit: 100)
+        let weeklyReset = "2026-12-26T02:00:00Z"
+        let week = window("week", label: "Weekly", mins: 10080, used: 40, reset: weeklyReset, limit: 300)
+        func allowance(_ others: [QuotaWindow]) throws -> Double {
+            let plan = quota("kimi", name: "Kimi", windows: [short] + others)
+            let row = try XCTUnwrap(CodingPlanSection(quotas: [plan]).rows.first)
+            return row.paceHeadroom(for: short, at: now)
+        }
+        XCTAssertEqual(try allowance([week]), 30)
+        let other = window("alt", label: "Weekly", mins: 10080, used: 20, reset: weeklyReset, limit: 500)
+        XCTAssertEqual(try allowance([week, other]), 20)
+        XCTAssertEqual(try allowance([window("other", label: "Weekly", mins: 10080, used: 20,
+                                                   model: "Other", reset: weeklyReset, limit: 500)]), 20)
+        XCTAssertEqual(try allowance([window("noLimit", label: "Weekly", mins: 10080, used: 20, reset: weeklyReset)]), 20)
+        XCTAssertEqual(try allowance([window("noReset", label: "Weekly", mins: 10080, used: 20, limit: 500)]), 20)
+        XCTAssertEqual(try allowance([window("expired", label: "Weekly", mins: 10080, used: 20,
+                                                   reset: "2026-12-21T14:00:00Z", limit: 500)]), 20)
+    }
+
+    func testEstimatedRatiosRespectModelGroupsAndPreferReportedLimits() throws {
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-22T14:00:00Z"))
+        let reset = "2026-12-26T02:00:00Z" // Half of the week has elapsed.
+        let json = """
+        {"id":"5h","label":"5h","usedPercent":40,"remainingPercent":60,"modelName":"Gemini Models",
+         "durationMins":300,"resetsAt":"2026-12-22T16:00:00Z","estimatedWeeklyToFiveHourRatio":3.5}
+        """
+        let short = try JSONDecoder().decode(QuotaWindow.self, from: Data(json.utf8))
+        let week = window("w", label: "Weekly", mins: 10080, used: 40, model: "Gemini Models", reset: reset)
+        let other = "Claude and GPT models"
+        var alt = window("alt", label: "5h", mins: 300, used: 20, model: other, reset: short.resetsAt)
+        alt.estimatedWeeklyToFiveHourRatio = 5
+        let altWeek = window("alt-w", label: "Weekly", mins: 10080, used: 15, model: other, reset: reset)
+        let plan = quota("antigravity", name: "Antigravity", windows: [short, alt, altWeek, week])
+        let rows = CodingPlanSection(quotas: [plan]).rows
+        XCTAssertEqual(rows[0].paceHeadroom(for: short, at: now), 35)
+        XCTAssertEqual(rows[1].paceHeadroom(for: alt, at: now), 80)
+        XCTAssertEqual(rows[0].paceHeadroom(for: week, at: now), 10)
+        var known = window("short", label: "5h", mins: 300, used: 40, reset: short.resetsAt, limit: 100)
+        known.estimatedWeeklyToFiveHourRatio = 5
+        let knownWeek = window("week", label: "Weekly", mins: 10080, used: 40, reset: reset, limit: 300)
+        let knownPlan = quota("kimi", name: "Kimi", windows: [known, knownWeek])
+        let row = try XCTUnwrap(CodingPlanSection(quotas: [knownPlan]).rows.first)
+        XCTAssertEqual(row.paceHeadroom(for: known, at: now), 30)
+    }
+
+    func testWeeklySafetyLineStopsFiveHourHatchingEvenWhileLearning() throws {
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-22T14:00:00Z"))
+        let short = window("short", label: "5h", mins: 300, used: 10, reset: "2026-12-22T16:00:00Z")
+        let week = window("week", label: "Weekly", mins: 10080, used: 60, reset: "2026-12-26T02:00:00Z")
+        let plan = quota("antigravity", name: "Antigravity", windows: [short, week])
+        let row = try XCTUnwrap(CodingPlanSection(quotas: [plan]).rows.first)
+        XCTAssertEqual(row.paceHeadroom(for: short, at: now), 0)
     }
 
     func testProviderRowsKeepTheirOwnWindowsAndPeriods() {

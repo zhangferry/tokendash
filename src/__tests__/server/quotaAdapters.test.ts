@@ -124,9 +124,38 @@ describe('GLM adapter normalization', () => {
     expect(snap.windows.map((w) => w.id)).toEqual(['glm_5h', 'glm_weekly', 'glm_mcp_monthly']);
     expect(snap.windows[0].usedPercent).toBe(7);
     expect(snap.windows[1].usedPercent).toBe(44);
+    expect(snap.windows.slice(0, 2).map(w => w.limit)).toEqual([12_000, 60_000]);
     const mcp = snap.windows[2];
     expect(mcp.used).toBe(72);
     expect(mcp.limit).toBe(1000);
+  });
+
+  it.each([
+    ['Lite', 2_000, 10_000],
+    ['MAX', 28_000, 140_000],
+    ['team', undefined, undefined],
+    [undefined, undefined, undefined],
+  ] as const)('uses documented credits only for recognized personal plans (%s)', async (level, short, week) => {
+    global.fetch = mockFetchJson({ success: true, data: { level, limits: [
+      { type: 'TOKENS_LIMIT', unit: 6, number: 1, percentage: 56, nextResetTime: 1798365679000 },
+      { type: 'TOKENS_LIMIT', unit: 3, number: 5, percentage: 0 },
+    ] } });
+    const { glmAdapter } = await import('../../server/quota/adapters/glm.js');
+    const snap = await glmAdapter.fetch();
+    expect(snap.windows.map(w => w.limit)).toEqual([week, short]);
+    expect(snap.windows[1].resetsAt).toBeUndefined();
+  });
+
+  it('does not mix reported token limits with published defaults', async () => {
+    const { glmAdapter } = await import('../../server/quota/adapters/glm.js');
+    for (const total of [80_000, undefined]) {
+      global.fetch = mockFetchJson({ success: true, data: { level: 'pro', limits: [
+        { type: 'TOKENS_LIMIT', unit: 3, number: 5, percentage: 20, usage: 15_000 },
+        { type: 'TOKENS_LIMIT', unit: 6, number: 1, percentage: 56, usage: total },
+      ] } });
+      const snap = await glmAdapter.fetch();
+      expect(snap.windows.map(w => w.limit)).toEqual([15_000, total]);
+    }
   });
 
   it('preserves observed GLM token-window order when unit/number are missing', async () => {

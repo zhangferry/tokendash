@@ -16,6 +16,7 @@ export const QuotaWindowSchema = z.object({
   remainingPercent: z.number().min(0).max(100).default(0),
   used: z.number().optional(),
   limit: z.number().optional(),
+  estimatedWeeklyToFiveHourRatio: z.number().positive().optional(),
   durationMins: z.number().optional(),
   resetsAt: z.string().optional(),
   isUnlimited: z.boolean().optional(),

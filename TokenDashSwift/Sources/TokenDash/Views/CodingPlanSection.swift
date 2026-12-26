@@ -17,6 +17,7 @@ extension QuotaWindow {
 struct CodingPlanSection: View {
     @Environment(\.colorScheme) private var colorScheme
     let rows: [Row]
+    let displayTime: Date
 
     private static let labelWidth: CGFloat = 114
     private static let columnGap: CGFloat = 13
@@ -41,6 +42,47 @@ struct CodingPlanSection: View {
         let windows: [QuotaWindow]
         let status: QuotaProviderStatus?
 
+        func paceHeadroom(for window: QuotaWindow, at now: Date) -> Double {
+            guard !stale, window.isUnlimited != true else { return 0 }
+            let own = timedHeadroom(for: window, at: now)
+            // Rolling 5h limits may have no single reset. Don't reuse an expired one.
+            if window.resetsAt != nil && own == nil { return 0 }
+
+            // Rows are grouped by provider and model. Never borrow from another group.
+            guard window.isFiveHourLimit,
+                  windows.filter(\.isFiveHourLimit).count == 1,
+                  windows.filter(\.isWeeklyLimit).count == 1,
+                  let week = windows.first(where: \.isWeeklyLimit),
+                  let weeklyRoom = timedHeadroom(for: week, at: now)
+            else { return own ?? 0 }
+
+            guard weeklyRoom > 0 else { return 0 }
+            let ratio: Double
+            if let shortLimit = window.limit, shortLimit > 0, let weeklyLimit = week.limit, weeklyLimit > 0 {
+                ratio = Double(weeklyLimit) / Double(shortLimit)
+            } else if let estimate = window.estimatedWeeklyToFiveHourRatio, estimate.isFinite, estimate > 0 {
+                ratio = estimate
+            } else {
+                return own ?? 0
+            }
+            let available = max(0, min(window.remainingPercent, 100 - window.usedPercent))
+            return min(available, weeklyRoom * ratio)
+        }
+
+        // A zero allowance is meaningful. Only missing or invalid data returns nil.
+        private func timedHeadroom(for window: QuotaWindow, at now: Date) -> Double? {
+            guard window.isUnlimited != true, let reset = window.resetsAt.flatMap(parseISO),
+                  reset > now else { return nil }
+            let period: TimeInterval
+            if window.isFiveHourLimit { period = 5 * 3600 }
+            else if window.isWeeklyLimit { period = 7 * 24 * 3600 }
+            else { return nil }
+            let left = reset.timeIntervalSince(now)
+            guard left <= period else { return nil }
+            let elapsedPercent = 100 * (period - left) / period
+            return max(0, min(window.remainingPercent, elapsedPercent - max(0, window.usedPercent)))
+        }
+
         /// Pair periods only within this model family. Extra periods keep their
         /// own labels and never create a sparse third column for other services.
         var lines: [Line] {
@@ -53,8 +95,9 @@ struct CodingPlanSection: View {
         }
     }
 
-    init(quotas: [QuotaSnapshot]) {
+    init(quotas: [QuotaSnapshot], displayTime: Date = .now) {
         rows = quotas.flatMap(Self.providerRows)
+        self.displayTime = displayTime
     }
 
     var hasActivePlans: Bool { rows.contains { !$0.windows.isEmpty } }
@@ -277,7 +320,7 @@ struct CodingPlanSection: View {
                     .foregroundStyle(Color.planSecondary)
                 }
             }
-            meter(window).frame(height: 4)
+            meter(window, headroom: row.paceHeadroom(for: window, at: displayTime)).frame(height: 4)
         }
         .frame(maxWidth: .infinity)
         .monospacedDigit()
@@ -288,15 +331,36 @@ struct CodingPlanSection: View {
         .help(cellTooltip(row, window))
     }
 
-    private func meter(_ window: QuotaWindow) -> some View {
+    private func meter(_ window: QuotaWindow, headroom: Double) -> some View {
         GeometryReader { geo in
             let percentage = min(max(window.usedPercent, 0), 100)
+            let usedWidth = geo.size.width * CGFloat(percentage / 100)
+            let color = usageColor(percentage)
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.planTrack)
-                if window.isUnlimited != true, percentage > 0 {
-                    Capsule().fill(usageColor(percentage))
-                        .frame(width: max(1, geo.size.width * CGFloat(percentage / 100)))
-                        .animation(.easeOut(duration: 0.4), value: percentage)
+                if window.isUnlimited != true, usedWidth > 0 {
+                    Capsule().fill(color).frame(width: max(1, usedWidth))
+                }
+                if headroom > 0 {
+                    PaceHatch()
+                        .stroke(color.opacity(0.8), lineWidth: 1.5)
+                        .frame(width: geo.size.width * CGFloat(headroom / 100))
+                        .clipped()
+                        .offset(x: usedWidth)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .clipShape(Capsule())
+                }
+            }
+            .animation(.easeOut(duration: 0.4), value: percentage)
+        }
+    }
+
+    private struct PaceHatch: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path { path in
+                for x in stride(from: -1.0, to: rect.width + 1, by: 4) {
+                    path.move(to: CGPoint(x: x, y: rect.height))
+                    path.addLine(to: CGPoint(x: x + rect.height * 0.6, y: 0))
                 }
             }
         }

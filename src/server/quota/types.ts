@@ -40,8 +40,10 @@ export interface QuotaWindow {
   remainingPercent: number;
   /** Absolute used value when the provider reports one. */
   used?: number;
-  /** Absolute limit value when the provider reports one. */
+  /** Absolute limit reported by the provider or published for the identified plan. */
   limit?: number;
+  /** Estimated weekly capacity divided by 5h capacity, on the 5h window only. */
+  estimatedWeeklyToFiveHourRatio?: number;
   /** Window length in minutes (300 = 5h, 10080 = 7d). */
   durationMins?: number;
   /** ISO 8601 timestamp when this window resets. */

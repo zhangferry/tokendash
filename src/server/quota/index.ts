@@ -5,7 +5,10 @@
  * imports `quotaService` from here; adapters are wired in registration order,
  * which becomes the dashboard display order.
  */
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { QuotaAdapterRegistry } from './adapter.js';
+import { QuotaRatioEstimator } from './ratioEstimator.js';
 import { QuotaCache } from './cache.js';
 import { QuotaService } from './quotaService.js';
 import { codexAdapter } from './adapters/codex.js';
@@ -34,4 +37,5 @@ registry.register(kimiAdapter);
 registry.register(antigravityAdapter);
 
 export const quotaCache = new QuotaCache();
-export const quotaService = new QuotaService(registry, quotaCache);
+const ratios = new QuotaRatioEstimator(join(homedir(), '.tokendash', 'quota-ratios-v1.json'));
+export const quotaService = new QuotaService(registry, quotaCache, null, undefined, ratios);

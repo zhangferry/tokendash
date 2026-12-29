@@ -22,6 +22,7 @@ export interface DesktopSettings {
   launchAtLogin: boolean;
   lowQuotaNotifications: boolean;
   lowQuotaThresholdPercent: number;
+  codexResetAlertsEnabled: boolean;
   /** Missing on older settings files; `system` when absent. */
   language?: DesktopLanguage;
 }

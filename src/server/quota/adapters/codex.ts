@@ -2,8 +2,10 @@ import { existsSync, readdirSync, accessSync, constants, statSync } from 'node:f
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import type { QuotaSnapshot, QuotaWindow } from '../types.js';
+import type { CodexResets, QuotaWindow } from '../types.js';
+import { getCodexAnnouncement } from '../codexAnnouncements.js';
 import type { QuotaAdapter } from '../adapter.js';
 import { QuotaError, baseSnapshot } from '../adapter.js';
 import { unixToIso, windowFromPercent } from '../helpers.js';
@@ -23,15 +25,19 @@ import { getOfficialCodexDataPaths } from '../../codexDataSources.js';
  */
 
 export interface CodexRateLimit {
-  limitId?: string;
+  planType?: string | null;
+  limitId?: string | null;
   limitName?: string | null;
   primary?: { usedPercent?: number; windowDurationMins?: number; resetsAt?: number } | null;
   secondary?: { usedPercent?: number; windowDurationMins?: number; resetsAt?: number } | null;
 }
 
 export interface CodexRateLimitsResult {
+  accountId?: string | null;
+  ordinaryUsageAllowed?: boolean | null;
+  rateLimitResetCredits?: unknown;
   rateLimits?: CodexRateLimit;
-  rateLimitsByLimitId?: Record<string, CodexRateLimit>;
+  rateLimitsByLimitId?: Record<string, CodexRateLimit> | null;
   planType?: string;
 }
 
@@ -75,17 +81,74 @@ export const codexAdapter: QuotaAdapter = {
     return !!pinned || !(resolveCodexProfile() instanceof QuotaError);
   },
 
-  async fetch(): Promise<QuotaSnapshot> {
-    const result = await queryRateLimits();
-    const windows = normalizeCodexWindows(result);
-
-    const snap = baseSnapshot('codex', 'OpenAI Codex', {
-      planName: result.planType ? capitalize(result.planType) : undefined,
-      windows,
-    });
-    return { ...snap, status: { state: 'ok' } };
+  async fetch() {
+    const [result, announcement] = await Promise.all([queryRateLimits(), getCodexAnnouncement()]);
+    const snapshot = codexSnapshot(result);
+    if (announcement && Date.parse(announcement.scheduledAt) > Date.parse(snapshot.fetchedAt)) {
+      snapshot.codexResets = { ...snapshot.codexResets, announcement };
+    }
+    return snapshot;
   },
 };
+
+const creditSummary = z.object({
+  availableCount: z.number().int().nonnegative(),
+  credits: z.array(z.unknown()).nullish(),
+});
+const creditDetail = z.object({
+  id: z.string().min(1),
+  status: z.literal('available'),
+  expiresAt: z.number().int().positive().max(8.64e12).nullish(),
+});
+
+function codexKey(...parts: string[]): string {
+  return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+}
+
+/** Never forward a redeemable ID or assume a truncated detail list is complete. */
+function resetCredits(raw: unknown, now: number): CodexResets | undefined {
+  const summary = creditSummary.safeParse(raw);
+  if (!summary.success) return;
+  const { availableCount, credits } = summary.data;
+  if (!credits || availableCount === 0) return { availableCount };
+  const seen = new Set<string>();
+  const active = [];
+  let expired = 0;
+  for (const row of credits) {
+    const parsed = creditDetail.safeParse(row);
+    if (!parsed.success || seen.has(parsed.data.id)) continue;
+    seen.add(parsed.data.id);
+    const expiresAt = unixToIso(parsed.data.expiresAt);
+    if (expiresAt && Date.parse(expiresAt) <= now) { expired++; continue; }
+    active.push({ id: codexKey('credit', parsed.data.id), expiresAt });
+  }
+  const current = active.slice(0, availableCount);
+  return { availableCount: Math.max(current.length, availableCount - expired), credits: current };
+}
+
+export function codexSnapshot(result: CodexRateLimitsResult) {
+  const main = result.rateLimitsByLimitId?.codex ?? result.rateLimits;
+  const plan = main?.planType ?? result.planType;
+  const snap = baseSnapshot('codex', 'OpenAI Codex', {
+    planName: plan ? capitalize(plan) : undefined,
+    windows: normalizeCodexWindows(result),
+  });
+  const weekly = [main?.primary, main?.secondary].find(w => w?.windowDurationMins === 10080);
+  // Some CLI versions omit usedPercent. Its display fallback of zero is not a reading.
+  const codexWeekKey = typeof result.accountId === 'string' && result.accountId.trim()
+    && (!main?.limitId || main.limitId === 'codex') && typeof weekly?.usedPercent === 'number'
+    && weekly.usedPercent >= 0 && weekly.usedPercent <= 100
+    // Exhaustion is a useful baseline. A new window can only confirm recovery
+    // when the backend explicitly allows included usage for this account.
+    && (result.ordinaryUsageAllowed === true || weekly.usedPercent === 100)
+    ? codexKey('codex', result.accountId, plan ?? '') : undefined;
+  return {
+    ...snap,
+    codexWeekKey,
+    codexResets: resetCredits(result.rateLimitResetCredits, Date.parse(snap.fetchedAt)),
+    status: { state: 'ok' as const },
+  };
+}
 
 export function normalizeCodexWindows(result: CodexRateLimitsResult): QuotaWindow[] {
   const buckets = result.rateLimitsByLimitId ?? (result.rateLimits ? { primary: result.rateLimits } : {});

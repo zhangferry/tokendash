@@ -322,6 +322,12 @@ export function SettingsView({ settings, quotas, version, onPatch, onLanguageCha
               onChange={(event) => onPatch({ lowQuotaThresholdPercent: Number(event.target.value) })}
             />
           </div>
+          <label className="row">
+            <span className="row-label">{t('popover.reset.setting')}</span>
+            <Toggle checked={settings.codexResetAlertsEnabled}
+              onChange={value => onPatch({ codexResetAlertsEnabled: value })} />
+          </label>
+          <span className="reset-hint">{t('popover.reset.settingsHint')}</span>
         </div>
 
         <div className="card">

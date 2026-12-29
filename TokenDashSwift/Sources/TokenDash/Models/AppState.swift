@@ -43,6 +43,7 @@ import Combine
 
     // Navigation
     var showSettings = false
+    var codexResetFocus: CodexResetKind?
 
     /// Lets the credential sheet trigger an immediate quota refresh after saving.
     @ObservationIgnored weak var badgeUpdater: BadgeUpdater?

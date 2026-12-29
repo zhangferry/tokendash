@@ -38,6 +38,25 @@ export const QuotaProviderStatusSchema = z.object({
   category: z.string().optional(),
 });
 
+export const CodexResetRecoverySchema = z.object({
+  id: z.string().min(1),
+  detectedAt: z.iso.datetime(),
+  previousUsedPercent: z.number().min(0).max(100),
+  usedPercent: z.number().min(0).max(100),
+  resetsAt: z.iso.datetime(),
+});
+
+const codexResets = z.object({
+  announcement: z.object({
+    id: z.string().min(1),
+    scheduledAt: z.iso.datetime(),
+    sourceUrl: z.url(),
+  }).optional(),
+  recovery: CodexResetRecoverySchema.optional(),
+  availableCount: z.number().int().nonnegative().optional(),
+  credits: z.array(z.object({ id: z.string().min(1), expiresAt: z.iso.datetime().optional() })).optional(),
+});
+
 export const QuotaSnapshotSchema = z.object({
   provider: z.enum(['codex', 'claude', 'glm', 'minimax', 'kimi', 'antigravity']),
   displayName: z.string(),
@@ -45,6 +64,7 @@ export const QuotaSnapshotSchema = z.object({
   fetchedAt: z.string(),
   freshness: z.enum(['live', 'cached', 'stale']),
   windows: z.array(QuotaWindowSchema).default([]),
+  codexResets: codexResets.optional(),
   status: QuotaProviderStatusSchema,
 });
 

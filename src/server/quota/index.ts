@@ -11,6 +11,7 @@ import { QuotaAdapterRegistry } from './adapter.js';
 import { QuotaRatioEstimator } from './ratioEstimator.js';
 import { QuotaCache } from './cache.js';
 import { QuotaService } from './quotaService.js';
+import { CodexResetTracker } from './codexResets.js';
 import { codexAdapter } from './adapters/codex.js';
 import { claudeAdapter } from './adapters/claude.js';
 import { glmAdapter } from './adapters/glm.js';
@@ -38,4 +39,5 @@ registry.register(antigravityAdapter);
 
 export const quotaCache = new QuotaCache();
 const ratios = new QuotaRatioEstimator(join(homedir(), '.tokendash', 'quota-ratios-v1.json'));
-export const quotaService = new QuotaService(registry, quotaCache, null, undefined, ratios);
+const resets = new CodexResetTracker(join(homedir(), '.tokendash', 'codex-resets-v1.json'));
+export const quotaService = new QuotaService(registry, quotaCache, null, undefined, ratios, resets);

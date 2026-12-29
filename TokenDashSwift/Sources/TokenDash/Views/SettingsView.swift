@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Bindable var updater = UpdaterController.shared
     @State private var showCredentialSheet = false
     @State private var showCodexDataSourcesSheet = false
+    @State private var notificationsDenied = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,6 +36,7 @@ struct SettingsView: View {
         }
         .task {
             syncLaunchAtLoginStatus()
+            notificationsDenied = await NotificationService.shared.authorizationDenied()
         }
     }
 
@@ -139,28 +141,51 @@ struct SettingsView: View {
     // MARK: - Notifications
 
     private var notificationsCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let zh = L10n.language == .zhHans
+        return VStack(alignment: .leading, spacing: 0) {
             SettingsSectionHeader(title: L10n.t(.notifications))
             SettingsCard {
                 SettingsRow(icon: "bell.badge", title: L10n.t(.lowQuotaAlerts), showDivider: true) {
-                    ThemeSwitch(isOn: $settings.lowQuotaNotificationsEnabled)
-                        .onChange(of: settings.lowQuotaNotificationsEnabled) { _, enabled in
-                            if enabled {
-                                NotificationService.shared.requestAuthorization { granted in
-                                    if !granted {
-                                        settings.lowQuotaNotificationsEnabled = false
-                                    }
-                                }
-                            }
-                        }
+                    alertToggle($settings.lowQuotaNotificationsEnabled, title: L10n.t(.lowQuotaAlerts))
                 }
-                SettingsRow(icon: "percent", title: L10n.t(.alertThreshold), showDivider: false) {
+                SettingsRow(icon: "percent", title: L10n.t(.alertThreshold)) {
                     Stepper("\(settings.lowQuotaThreshold)%", value: $settings.lowQuotaThreshold, in: 50...95, step: 5)
                         .font(.system(size: 11, weight: .medium))
                         .monospacedDigit()
                 }
+                let resets = zh ? "Codex 重置提醒" : "Codex reset alerts"
+                SettingsRow(icon: "arrow.clockwise.circle", title: resets, showDivider: false) {
+                    alertToggle($settings.codexResetAlertsEnabled, title: resets, requiresPermission: false)
+                }
+            }
+            Text(zh ? "额外重置有预告时提醒，重置券到期前 24 小时提醒。"
+                    : "Get notified when an extra reset is announced and 24 hours before a reset credit expires.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 7)
+            if notificationsDenied && (settings.lowQuotaNotificationsEnabled || settings.codexResetAlertsEnabled) {
+                Text(zh ? "系统通知已关闭。可在「系统设置 → 通知 → TokenDash」中允许通知。"
+                        : "Allow TokenDash notifications in System Settings → Notifications.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 5)
             }
         }
+    }
+
+    private func alertToggle(_ isOn: Binding<Bool>, title: String, requiresPermission: Bool = true) -> some View {
+        ThemeSwitch(isOn: isOn)
+            .accessibilityLabel(title)
+            .onChange(of: isOn.wrappedValue) { _, enabled in
+                guard enabled else { return }
+                NotificationService.shared.requestAuthorization { granted in
+                    notificationsDenied = !granted
+                    // The Codex switch also controls the in-panel messages.
+                    if !granted && requiresPermission { isOn.wrappedValue = false }
+                }
+            }
     }
 
     // MARK: - About & Updates (merged)

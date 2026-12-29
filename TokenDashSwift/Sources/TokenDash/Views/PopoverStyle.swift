@@ -18,6 +18,8 @@ extension Color {
     static let planSurface = panelColor(0xfffdfa, 0x161d24)
     static let planSegment = panelColor(0xedeef0, 0x28323d)
     static let planInk = panelColor(0x151b22, 0xf0f4f7)
+    static let resetPreview = panelColor(0x2466ad, 0x85bdff)
+    static let resetExpiry = panelColor(0x985909, 0xffbf64)
 }
 
 enum PlanArtwork {

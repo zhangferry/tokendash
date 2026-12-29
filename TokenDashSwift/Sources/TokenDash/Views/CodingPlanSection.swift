@@ -18,6 +18,7 @@ struct CodingPlanSection: View {
     @Environment(\.colorScheme) private var colorScheme
     let rows: [Row]
     let displayTime: Date
+    let codexResets: CodexResets
 
     private static let labelWidth: CGFloat = 114
     private static let columnGap: CGFloat = 13
@@ -95,9 +96,12 @@ struct CodingPlanSection: View {
         }
     }
 
-    init(quotas: [QuotaSnapshot], displayTime: Date = .now) {
+    init(quotas: [QuotaSnapshot], displayTime: Date = .now, resetAlertsEnabled: Bool = true) {
         rows = quotas.flatMap(Self.providerRows)
         self.displayTime = displayTime
+        let codex = quotas.first { $0.provider == "codex" && $0.freshness != "stale" && $0.status.state == "ok" }
+        codexResets = resetAlertsEnabled && rows.contains(where: { $0.provider == "codex" })
+            ? codex?.codexResets?.active(at: displayTime) ?? CodexResets() : CodexResets()
     }
 
     var hasActivePlans: Bool { rows.contains { !$0.windows.isEmpty } }
@@ -109,6 +113,7 @@ struct CodingPlanSection: View {
         let warnings = rows.filter { $0.lastSuccess != nil }.count
         return Self.headerHeight + CGFloat(count) * Self.lineHeight
             + CGFloat(warnings) * Self.warningHeight + Self.bottomInset
+            + CGFloat(codexResets.panelRowCount) * CodexResetMessages.lineHeight
     }
 
     private var chinese: Bool { L10n.language == .zhHans }
@@ -252,6 +257,9 @@ struct CodingPlanSection: View {
                     }
                     .frame(height: Self.lineHeight)
                 }
+                if row.provider == "codex", !row.isSecondary, codexResets.panelRowCount > 0 {
+                    CodexResetMessages(data: codexResets, now: displayTime)
+                }
             }
         }
     }
@@ -298,7 +306,7 @@ struct CodingPlanSection: View {
     }
 
     private func limitCell(_ row: Row, _ window: QuotaWindow) -> some View {
-        let reset = window.resetsAt.flatMap { compactResetCountdown($0, language: L10n.language) }
+        let reset = window.resetsAt.flatMap { compactResetCountdown($0, language: L10n.language, now: displayTime) }
         return VStack(spacing: 4) {
             HStack(spacing: 4) {
                 if window.showsPeriodLabel {
@@ -437,17 +445,23 @@ func shortWindowTag(_ window: QuotaWindow) -> String {
 
 /// Short form for the table cell: `42m` / `2h 13m` / `5d` / `Dec 8` / `12月8日`.
 /// Units stay compact in every language (fixed column width).
-func compactResetCountdown(_ iso: String, language: AppLanguage = .english) -> String? {
+func compactResetCountdown(_ iso: String, language: AppLanguage = .english, now: Date = .now) -> String? {
     guard let date = parseISO(iso) else { return nil }
-    let mins = Int(date.timeIntervalSinceNow / 60)
+    let mins = Int(date.timeIntervalSince(now) / 60)
     if mins < 1 { return language == .zhHans ? "即将" : "now" }
-    if mins < 60 { return "\(mins)m" }
-    let hours = mins / 60
-    if hours < 24 { return mins % 60 > 0 ? "\(hours)h \(mins % 60)m" : "\(hours)h" }
-    let days = hours / 24
-    if days < 7 { return "\(days)d" }
+    if mins < 7 * 1440 { return compactDuration(minutes: mins) }
     return uiDateFormatter(locale: Locale(identifier: language.localeIdentifier), pattern: "MMM d", template: "MMMd")
         .string(from: date)
+}
+
+/// Announcements can be several days away and always stay relative.
+func compactDuration(minutes: Int, includeHoursAfterDays: Bool = false) -> String {
+    if minutes < 1 { return "<1m" }
+    if minutes < 60 { return "\(minutes)m" }
+    let hours = minutes / 60
+    if hours < 24 { return minutes % 60 > 0 ? "\(hours)h \(minutes % 60)m" : "\(hours)h" }
+    let remainder = includeHoursAfterDays && hours % 24 != 0 ? " \(hours % 24)h" : ""
+    return "\(hours / 24)d" + remainder
 }
 
 /// Internal marker for a window that is already due; the tooltip maps it to

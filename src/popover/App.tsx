@@ -24,6 +24,7 @@ const DEFAULT_SETTINGS: DesktopSettings = {
   launchAtLogin: false,
   lowQuotaNotifications: true,
   lowQuotaThresholdPercent: 80,
+  codexResetAlertsEnabled: true,
   language: 'system',
 };
 
@@ -51,6 +52,7 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [visible, setVisible] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
+  const [resetTarget, setResetTarget] = useState(() => ({ kind: new URLSearchParams(window.location.search).get('codexReset') }));
   const [version, setVersion] = useState('');
   const [exchangeRate, setExchangeRate] = useState(DEFAULT_EXCHANGE_RATE);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -72,16 +74,16 @@ export function App() {
     void loadSettings()
       .then((loaded) => {
         if (!active) return;
-        setSettings(loaded);
+        setSettings({ ...DEFAULT_SETTINGS, ...loaded });
         applyLanguage(loaded.language);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => { if (active) setReady(true); });
     void invoke<string>('app_version')
       .then((value) => {
         if (active) setVersion(value);
       })
       .catch(() => undefined);
-    setReady(true);
     return () => {
       active = false;
     };
@@ -102,6 +104,11 @@ export function App() {
   useEffect(() => {
     onHostEvent('popover-visibility', (payload) => setVisible(payload === true));
     onHostEvent('popover-refresh', () => data.refreshNow());
+    onHostEvent('codex-reset', kind => {
+      if (kind !== 'announcement' && kind !== 'credits') return;
+      setShowSettings(false);
+      setResetTarget({ kind });
+    });
   }, [data.refreshNow]);
 
   useEffect(() => {
@@ -194,7 +201,8 @@ export function App() {
           <ActivityChart base={data.buckets} realtime={data.realtimeBuckets} range={range} onRangeChange={changeRange} />
           <UsageSection summary={summary} models={data.models} />
           <TrendSection trend={data.trend} />
-          <CodingPlanSection quotas={data.quotas} quotaLoadState={data.quotaLoadState} />
+          <CodingPlanSection quotas={data.quotas} quotaLoadState={data.quotaLoadState}
+            resetTarget={resetTarget} resetAlertsEnabled={settings.codexResetAlertsEnabled} />
         </>
       )}
 

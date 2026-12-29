@@ -225,6 +225,28 @@ over the environment for plan queries only. If either path is unavailable,
 TokenDash reports the failure without trying another login or CLI. Remove
 `quota` and restart to restore automatic discovery.
 
+#### Codex resets and credits
+
+The Codex plan shows a countdown for an announced extra reset. Click the
+countdown to open the original post or **GPT Resets** to visit the source.
+The regular reset time stays on the usage bar. When a reset credit is about
+to expire, the plan shows just the nearest known deadline. The next deadline
+appears once that credit is used or expires, if it is within the reminder window.
+
+TokenDash compares readings for the same account and plan. When a weekly
+reset is detected, the usage bar updates and the associated countdown disappears.
+The last reading and a hashed account and plan identifier stay in
+`~/.tokendash/codex-resets-v1.json`.
+Older Codex versions may omit account information or individual credit
+deadlines. A count alone cannot trigger an expiry reminder.
+
+**Settings → Notifications → Codex reset alerts** controls both plan messages
+and their desktop notifications. It defaults to on. TokenDash alerts you when
+an extra reset is announced and on the first refresh within 24 hours of a
+credit's expiry. Credits with the same deadline share a reminder. Turning the
+switch off hides both messages and stops their notifications. The usage bars
+and low quota alerts are unaffected.
+
 ## How costs are estimated
 
 TokenDash estimates what the recorded requests would cost at public API rates.
@@ -254,6 +276,7 @@ TokenDash keeps the dashboard API on the local computer. It runs without a telem
 - **SSH devices** are optional. TokenDash receives usage counters, timestamps, model and project names, identifiers for matching duplicate records, and a file metadata fingerprint. Conversations and authentication files stay on the source device. Hosts and enabled states are saved in `~/.tokendash/settings.json`, and usage snapshots in `~/.tokendash/ssh-usage-v1/`. OpenSSH handles authentication.
 - **Pricing** downloads the same public catalog for every installation. It sends no model names, usage counts, or session logs.
 - **Plan monitoring** contacts the relevant provider for your limits using its authentication method. Your local session history stays on your machine.
+- **Codex reset announcements** use the public [GPT Resets](https://gpt-resets.com/) feed, checked at most once every 15 minutes when reading a configured Codex plan. No account identifiers, usage data, or credentials are sent to this feed. Set `TOKENDASH_DISABLE_RESET_FEED=1` in the server environment to disable the feed while keeping local recovery and credit checks.
 - **macOS updates** use Sparkle to check for new releases.
 
 ## CLI

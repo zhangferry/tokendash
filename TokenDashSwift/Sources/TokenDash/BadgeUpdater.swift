@@ -277,6 +277,8 @@ import AppKit
     /// low-power background cadence, but quota remains cached to avoid repeated
     /// upstream calls.
     func performActiveDetailRefresh() async {
+        // Keep visible countdowns moving even while a provider is slow.
+        state.quotaDisplayTime = now()
         await performFullUpdate(forceRefresh: true, forceQuota: false)
     }
 

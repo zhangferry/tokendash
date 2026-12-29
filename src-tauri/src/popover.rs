@@ -53,7 +53,7 @@ pub fn toggle(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let Some(window) = handle.get_webview_window(POPOVER_LABEL) else {
-            if let Err(error) = create(&handle) {
+            if let Err(error) = create(&handle, None) {
                 eprintln!("[tokendash] Failed to create popover window: {error}");
             }
             return;
@@ -74,6 +74,20 @@ pub fn show(app: &AppHandle) {
     }
 }
 
+/// Deliver the target in the URL on a cold start, or directly to the already
+/// mounted panel. Neither path sends account or notification data to a browser.
+pub fn show_reset(app: &AppHandle, target: &'static str) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if handle.get_webview_window(POPOVER_LABEL).is_some() {
+            show(&handle);
+            let _ = handle.emit_to(POPOVER_LABEL, "codex-reset", target);
+        } else if let Err(error) = create(&handle, Some(target)) {
+            eprintln!("[tokendash] Failed to show reset: {error}");
+        }
+    });
+}
+
 pub fn hide(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(POPOVER_LABEL) {
         let _ = window.hide();
@@ -91,8 +105,12 @@ fn emit_visibility(app: &AppHandle, visible: bool) {
 
 /// Creates the panel on demand so startup stays free of webview work and the
 /// window can point at whatever port the daemon ended up on.
-fn create(app: &AppHandle) -> Result<(), String> {
-    let window = WebviewWindowBuilder::new(app, POPOVER_LABEL, initial_url(app))
+fn create(app: &AppHandle, target: Option<&str>) -> Result<(), String> {
+    let mut initial = initial_url(app);
+    if let (Some(target), WebviewUrl::External(url)) = (target, &mut initial) {
+        url.query_pairs_mut().append_pair("codexReset", target);
+    }
+    let window = WebviewWindowBuilder::new(app, POPOVER_LABEL, initial)
         .title("TokenDash")
         .inner_size(POPOVER_WIDTH, DEFAULT_HEIGHT)
         // 必须保持 resizable：GTK 在 resizable(false) 时把尺寸提示锁成 min==max，

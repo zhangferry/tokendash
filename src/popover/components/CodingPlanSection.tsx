@@ -5,8 +5,12 @@ import { windowFamily } from '../../shared/quotaWindow.js';
 import type { PopoverData } from '../usePopoverData.js';
 import { formatResetCountdown } from '../format.js';
 import { WarningIcon } from './icons.js';
+import { CodexResetRows, type ResetTarget } from './CodexResetRows.js';
 
-type CodingPlanSectionProps = Pick<PopoverData, 'quotas' | 'quotaLoadState'>;
+type CodingPlanSectionProps = Pick<PopoverData, 'quotas' | 'quotaLoadState'> & {
+  resetAlertsEnabled: boolean;
+  resetTarget: ResetTarget;
+};
 
 const EMPTY_MESSAGES = {
   loading: 'common.loading',
@@ -133,7 +137,7 @@ function WindowChip({ window, group, showPace }: { window: QuotaWindow; group: Q
   );
 }
 
-export function CodingPlanSection({ quotas, quotaLoadState }: CodingPlanSectionProps) {
+export function CodingPlanSection({ quotas, quotaLoadState, resetAlertsEnabled, resetTarget }: CodingPlanSectionProps) {
   const { t, locale } = useI18n();
   return (
     <div className="section" style={{ paddingBottom: 10 }}>
@@ -193,6 +197,9 @@ export function CodingPlanSection({ quotas, quotaLoadState }: CodingPlanSectionP
                   </div>
                 ) : (
                   <div className="quota-status">{t('popover.plan.noLimits')}</div>
+                )}
+                {resetAlertsEnabled && showPace && quota.freshness !== 'stale' && quota.provider === 'codex' && quota.codexResets && (
+                  <CodexResetRows data={quota.codexResets} target={resetTarget} />
                 )}
               </div>
             );

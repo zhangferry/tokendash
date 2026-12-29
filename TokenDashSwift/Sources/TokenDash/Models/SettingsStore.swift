@@ -4,7 +4,7 @@ import SwiftUI
 /// User-configurable settings, persisted to UserDefaults and observable so the
 /// popover + badge updater react to changes. Singleton (mirrors AppState).
 @Observable final class SettingsStore {
-    static let shared = SettingsStore()
+    static let shared = SettingsStore(defaults: .standard)
 
     /// How often popover detail data refreshes in the background.
     enum RefreshInterval: Double, CaseIterable, Identifiable {
@@ -88,6 +88,9 @@ import SwiftUI
     var lowQuotaThreshold: Int {
         didSet { defaults.set(lowQuotaThreshold, forKey: Keys.lowQuotaThreshold) }
     }
+    var codexResetAlertsEnabled: Bool {
+        didSet { defaults.set(codexResetAlertsEnabled, forKey: Keys.codexResetAlerts) }
+    }
     var autoCheckUpdates: Bool {
         didSet { defaults.set(autoCheckUpdates, forKey: Keys.autoCheckUpdates) }
     }
@@ -118,20 +121,21 @@ import SwiftUI
         var symbol: String { self == .cny ? "¥" : "$" }
     }
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
 
     private enum Keys {
         static let refreshInterval = "settings.refreshInterval"
         static let appearance = "settings.appearance"
         static let lowQuotaNotif = "settings.lowQuotaNotifications"
         static let lowQuotaThreshold = "settings.lowQuotaThreshold"
+        static let codexResetAlerts = "settings.codexResetAlertsEnabled"
         static let autoCheckUpdates = "settings.autoCheckUpdates"
         static let hourlyRange = "settings.hourlyRange"
         static let language = "settings.language"
     }
 
-    private init() {
-        let d = UserDefaults.standard
+    init(defaults d: UserDefaults) {
+        self.defaults = d
         let storedRefreshRaw = d.object(forKey: Keys.refreshInterval) as? Double
         let refreshInterval = storedRefreshRaw
             .flatMap(RefreshInterval.init(rawValue:)) ?? .oneHour
@@ -144,6 +148,10 @@ import SwiftUI
         self.hourlyRange = HourlyRange.migrate(d.string(forKey: Keys.hourlyRange) ?? "") ?? .oneDay
         self.lowQuotaNotificationsEnabled = d.object(forKey: Keys.lowQuotaNotif) as? Bool ?? true
         self.lowQuotaThreshold = d.object(forKey: Keys.lowQuotaThreshold) as? Int ?? 80
+        // Respect either previous opt-out until the unified switch is changed.
+        self.codexResetAlertsEnabled = d.object(forKey: Keys.codexResetAlerts) as? Bool
+            ?? ((d.object(forKey: "settings.codexAdvanceNotifications") as? Bool ?? true)
+                && (d.object(forKey: "settings.codexExpiryNotifications") as? Bool ?? true))
         self.autoCheckUpdates = d.object(forKey: Keys.autoCheckUpdates) as? Bool ?? true
         self.language = AppLanguage(rawValue: d.string(forKey: Keys.language) ?? "") ?? .system
     }

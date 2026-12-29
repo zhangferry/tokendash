@@ -22,7 +22,8 @@ async function getQuota(_req: Request, res: Response): Promise<void> {
   // failure isolation internally. One provider's error never fails the whole response.
   const force = _req.query.refresh === '1' || _req.query.refresh === 'true';
   try {
-    const data = force ? await quotaService.refreshAll() : await quotaService.fetchAll();
+    const only = _req.query.provider === 'codex' ? 'codex' : undefined;
+    const data = force ? await quotaService.refreshAll(only) : await quotaService.fetchAll(only);
     res.json(data);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';

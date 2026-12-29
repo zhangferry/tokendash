@@ -485,6 +485,26 @@ body {
   font-size: 9px;
 }
 
+.reset-info {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 8%, transparent);
+  border-radius: 7px;
+  font-size: 11px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.reset-info.urgent { --tone: light-dark(#8a5005, #ffc168); }
+.reset-info.upcoming { --tone: light-dark(#205da2, #8ac1ff); }
+.reset-info a { color: inherit; text-decoration: none; }
+.reset-info a:hover { text-decoration: underline; }
+.reset-info a:last-child { margin-left: auto; font-weight: 500; white-space: nowrap; }
+
 /* Actions */
 
 .actions {
@@ -573,6 +593,13 @@ body {
   gap: 1px;
 }
 
+.reset-hint {
+  margin-top: -4px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: color-mix(in srgb, var(--fg) 70%, transparent);
+}
+
 .row-hint {
   font-size: 10px;
   color: var(--tertiary);
@@ -617,12 +644,14 @@ input[type="password"] {
 }
 
 .toggle span {
+  pointer-events: none;
   position: absolute;
   inset: 0;
   border-radius: 999px;
   background: color-mix(in srgb, var(--fg) 15%, transparent);
   transition: background 0.15s ease-in-out;
 }
+.toggle input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .toggle span::after {
   content: "";

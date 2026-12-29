@@ -8,11 +8,18 @@ import Foundation
 @MainActor final class NotificationService {
     static let shared = NotificationService()
     private var alertedKeys = Set<String>()
+    private let resets = CodexResetNotifications(defaults: .standard)
+    private var resetDelivery: Task<Void, Never>?
 
-    /// True only inside a real .app bundle. In a bare-binary dev run (swift build
-    /// → run .build/debug/TokenDash) there's no bundle identifier, and
-    /// UNUserNotificationCenter.current() throws — so notifications are dev-only-off.
-    private var isBundled: Bool { Bundle.main.bundleIdentifier != nil }
+    /// XCTest can have a bundle identifier without an application proxy.
+    /// UserNotifications requires an actual .app, even to query permission.
+    var isBundled: Bool { Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil }
+
+    func authorizationDenied() async -> Bool {
+        guard isBundled else { return false }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        return settings.authorizationStatus == .denied
+    }
 
     /// Request notification permission (idempotent). Called once at launch.
     func requestAuthorization(completion: ((Bool) -> Void)? = nil) {
@@ -25,13 +32,22 @@ import Foundation
         center.getNotificationSettings { settings in
             switch settings.authorizationStatus {
             case .authorized, .provisional:
-                DispatchQueue.main.async { completion?(true) }
+                DispatchQueue.main.async {
+                    completion?(true)
+                    self.evaluateResets(quotas: AppState.shared.quotas)
+                }
             case .notDetermined:
                 center.requestAuthorization(options: [.alert, .sound]) { granted, error in
                     if let error {
                         NSLog("[TokenDash] Notification authorization failed: \(error.localizedDescription)")
                     }
-                    DispatchQueue.main.async { completion?(granted) }
+                    DispatchQueue.main.async {
+                        completion?(granted)
+                        // A cold-start account read may have beaten the permission dialog.
+                        if granted {
+                            self.evaluateResets(quotas: AppState.shared.quotas)
+                        }
+                    }
                 }
             case .denied:
                 DispatchQueue.main.async { completion?(false) }
@@ -44,6 +60,7 @@ import Foundation
     /// Inspect the latest quota snapshots; notify on threshold crossings.
     func evaluate(quotas: [QuotaSnapshot]) {
         guard isBundled else { return }
+        evaluateResets(quotas: quotas)
         let settings = SettingsStore.shared
         guard settings.lowQuotaNotificationsEnabled else { return }
         let threshold = Double(settings.lowQuotaThreshold)
@@ -62,6 +79,37 @@ import Foundation
                     // Dropped back below — clear so a future re-crossing notifies again.
                     alertedKeys.remove(key)
                 }
+            }
+        }
+    }
+
+    private func evaluateResets(quotas: [QuotaSnapshot]) {
+        guard let snapshot = quotas.first(where: { $0.provider == "codex" }),
+              snapshot.codexResets != nil, SettingsStore.shared.codexResetAlertsEnabled else { return }
+        // Manual and automatic refreshes can overlap. Serialize the histories so
+        // each subsequent read sees only successfully submitted notifications.
+        let previous = resetDelivery
+        resetDelivery = Task {
+            await previous?.value
+            let center = UNUserNotificationCenter.current()
+            let authorization = await center.notificationSettings().authorizationStatus
+            guard authorization == .authorized || authorization == .provisional else { return }
+            let settings = SettingsStore.shared
+            let now = Date()
+            guard let notice = resets.pending(snapshot, enabled: settings.codexResetAlertsEnabled,
+                                              at: now, language: L10n.language) else { return }
+            let content = UNMutableNotificationContent()
+            content.title = notice.title
+            content.body = notice.body
+            content.sound = .default
+            content.userInfo = ["codexReset": notice.focus.rawValue]
+            let request = UNNotificationRequest(identifier: "tokendash.codex.\(UUID().uuidString)",
+                                                content: content, trigger: nil)
+            do {
+                try await center.add(request)
+                resets.delivered(notice, at: now)
+            } catch {
+                NSLog("[TokenDash] Codex reset notification failed: \(error.localizedDescription)")
             }
         }
     }

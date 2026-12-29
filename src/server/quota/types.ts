@@ -10,6 +10,28 @@
 
 export type QuotaProviderId = 'codex' | 'claude' | 'glm' | 'minimax' | 'kimi' | 'antigravity';
 
+export interface CodexResetAnnouncement {
+  id: string;
+  scheduledAt: string;
+  sourceUrl: string;
+}
+
+export interface CodexResetRecovery {
+  id: string;
+  detectedAt: string;
+  previousUsedPercent: number;
+  usedPercent: number;
+  resetsAt: string;
+}
+
+export interface CodexResets {
+  announcement?: CodexResetAnnouncement;
+  recovery?: CodexResetRecovery;
+  /** The service may return a count without listing every available credit. */
+  availableCount?: number;
+  credits?: { id: string; expiresAt?: string }[];
+}
+
 /** A normalized snapshot of one provider's current quota state. */
 export interface QuotaSnapshot {
   /** Stable provider id, e.g. "codex" | "claude" | "antigravity". */
@@ -24,6 +46,7 @@ export interface QuotaSnapshot {
   freshness: 'live' | 'cached' | 'stale';
   /** Independent quota windows. Never merged into one synthetic number. */
   windows: QuotaWindow[];
+  codexResets?: CodexResets;
   /** Structured status — never carries secrets, only redacted messages. */
   status: QuotaProviderStatus;
 }

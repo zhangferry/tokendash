@@ -44,6 +44,7 @@ const SETTINGS: DesktopSettings = {
   launchAtLogin: false,
   lowQuotaNotifications: true,
   lowQuotaThresholdPercent: 80,
+  codexResetAlertsEnabled: true,
 };
 
 describe('popover aggregation', () => {

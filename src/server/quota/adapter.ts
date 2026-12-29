@@ -48,7 +48,10 @@ export interface QuotaAdapter {
    * Fetch a fresh normalized snapshot. Throws QuotaError on any failure.
    * Must NOT include secrets in any field of the returned snapshot.
    */
-  fetch(options?: { credential?: QuotaCredentialInput }): Promise<QuotaSnapshot>;
+  fetch(options?: { credential?: QuotaCredentialInput }): Promise<QuotaSnapshot & {
+    /** Private correlation key for the weekly reset detector, stripped by schema validation. */
+    codexWeekKey?: string;
+  }>;
 }
 
 /**

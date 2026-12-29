@@ -2,6 +2,7 @@
 //! daemon that serves both the popover page and the web dashboard.
 
 mod badge;
+mod codex_resets;
 mod credentials;
 mod daemon;
 mod http;
@@ -93,6 +94,7 @@ fn start_supervisor(app: AppHandle) {
         // An open placeholder window must move to the popover page now that the
         // origin exists.
         popover::reload_if_port_changed(&app);
+        codex_resets::start(app.clone());
         spawn_badge_loop(app.clone());
         spawn_health_loop(app);
     });
@@ -190,7 +192,12 @@ fn save_desktop_settings(
     app: AppHandle,
     settings: settings::DesktopSettings,
 ) -> Result<settings::DesktopSettings, String> {
+    let alerts_changed =
+        settings.codex_reset_alerts_enabled != settings::load().codex_reset_alerts_enabled;
     let saved = settings::save(&settings)?;
+    if alerts_changed {
+        codex_resets::ALERTS_CHANGED.notify_one();
+    }
     // Only touch the autostart entry when the flag actually changed, so an
     // unrelated settings write cannot clobber a hand-edited .desktop file.
     if saved.launch_at_login != settings::is_autostart_enabled() {
@@ -258,31 +265,71 @@ fn set_popover_height(app: AppHandle, height: f64) {
 }
 
 #[tauri::command]
-fn notify(title: String, body: String) {
-    #[cfg(not(windows))]
-    if let Err(error) = paths::command("notify-send")
-        .args(["-a", "TokenDash", &title, &body])
-        .status()
-    {
-        eprintln!("[tokendash] Failed to send desktop notification: {error}");
-    }
-    #[cfg(windows)]
-    std::thread::spawn(move || {
-        // Balloon notifications need no elevated privileges or extra plugin.
-        // Data travels through environment variables, never PowerShell source.
-        let script = r#"Add-Type -AssemblyName System.Windows.Forms
+async fn notify(title: String, body: String) {
+    send_notification(title, body, None).await;
+}
+
+async fn send_notification(
+    title: String,
+    body: String,
+    target: Option<(AppHandle, &'static str)>,
+) -> bool {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(not(windows))]
+        let result = {
+            let send = |interactive: bool| {
+                let mut cmd = paths::command("notify-send");
+                if interactive {
+                    cmd.args(["--action=default=TokenDash", "--expire-time=10000"]);
+                }
+                cmd.args(["-a", "TokenDash", &title, &body]).output()
+            };
+            // Older notify-send releases do not support actions.
+            match send(target.is_some()) {
+                Ok(out) if !out.status.success() && target.is_some() => send(false),
+                other => other,
+            }
+        };
+        #[cfg(windows)]
+        let result = {
+            // Balloon notifications need no elevated privileges or extra plugin.
+            // Data travels through environment variables, never PowerShell source.
+            let script = r#"Add-Type -AssemblyName System.Windows.Forms
 $icon = New-Object System.Windows.Forms.NotifyIcon
 $icon.Icon = [System.Drawing.SystemIcons]::Information
 $icon.Visible = $true
+$script:clicked = $false
+$icon.add_BalloonTipClicked({ $script:clicked = $true })
 $icon.ShowBalloonTip(5000, $env:TOKENDASH_NOTICE_TITLE, $env:TOKENDASH_NOTICE_BODY, [System.Windows.Forms.ToolTipIcon]::Info)
-Start-Sleep -Seconds 6
+for ($i=0; $i -lt 60 -and !$script:clicked; $i++) {
+    [System.Windows.Forms.Application]::DoEvents()
+    Start-Sleep -Milliseconds 100
+}
+if ($script:clicked) { Write-Output 'default' }
 $icon.Dispose()"#;
-        let _ = paths::command("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
-            .env("TOKENDASH_NOTICE_TITLE", title)
-            .env("TOKENDASH_NOTICE_BODY", body)
-            .status();
-    });
+            paths::command("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
+                .env("TOKENDASH_NOTICE_TITLE", title)
+                .env("TOKENDASH_NOTICE_BODY", body)
+                .output()
+        };
+        match result {
+            Ok(out) if out.status.success() => {
+                if let Some((app, key)) = target {
+                    if String::from_utf8_lossy(&out.stdout).trim() == "default" {
+                        popover::show_reset(&app, key);
+                    }
+                }
+                true
+            }
+            _ => {
+                eprintln!("[tokendash] Failed to send desktop notification");
+                false
+            }
+        }
+    })
+    .await
+    .unwrap_or(false)
 }
 
 #[tauri::command]

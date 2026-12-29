@@ -38,6 +38,7 @@ pub struct DesktopSettings {
     pub launch_at_login: bool,
     pub low_quota_notifications: bool,
     pub low_quota_threshold_percent: u32,
+    pub codex_reset_alerts_enabled: bool,
     /// `system` | `en` | `zh-CN`; drives the tray menu and the `?lang=` on
     /// every dashboard / popover URL the shell opens.
     pub language: String,
@@ -52,6 +53,7 @@ impl Default for DesktopSettings {
             launch_at_login: false,
             low_quota_notifications: true,
             low_quota_threshold_percent: 80,
+            codex_reset_alerts_enabled: true,
             language: "system".to_string(),
         }
     }
@@ -106,9 +108,20 @@ pub fn load() -> DesktopSettings {
     let Ok(raw) = fs::read_to_string(paths::settings_path()) else {
         return DesktopSettings::default();
     };
-    serde_json::from_str::<DesktopSettings>(&raw)
+    read_settings(&raw)
         .map(DesktopSettings::normalized)
         .unwrap_or_default()
+}
+
+fn read_settings(raw: &str) -> serde_json::Result<DesktopSettings> {
+    let mut stored: serde_json::Value = serde_json::from_str(raw)?;
+    // Preserve either previous opt-out. The next save writes only the single new key.
+    if stored.get("codexResetAlertsEnabled").is_none()
+        && (stored["codexResetAnnouncements"] == false || stored["codexResetExpirations"] == false)
+    {
+        stored["codexResetAlertsEnabled"] = false.into();
+    }
+    serde_json::from_value(stored)
 }
 
 pub fn save(settings: &DesktopSettings) -> Result<DesktopSettings, String> {
@@ -315,6 +328,7 @@ mod tests {
             low_quota_notifications: false,
             low_quota_threshold_percent: 0,
             language: "fr".to_string(),
+            ..DesktopSettings::default()
         }
         .normalized();
 
@@ -369,5 +383,41 @@ mod tests {
             serde_json::from_str(r#"{"appearance":"dark"}"#).expect("partial settings parse");
         assert_eq!(parsed.appearance, "dark");
         assert_eq!(parsed.background_refresh_secs, 3_600);
+        assert!(parsed.codex_reset_alerts_enabled);
+    }
+
+    #[test]
+    fn codex_alerts_preserve_prior_opt_out_until_the_new_choice_is_saved() {
+        for (raw, enabled) in [
+            (r#"{}"#, true),
+            (
+                r#"{"codexResetAnnouncements":true,"codexResetExpirations":true}"#,
+                true,
+            ),
+            (
+                r#"{"codexResetAnnouncements":false,"codexResetExpirations":true}"#,
+                false,
+            ),
+            (
+                r#"{"codexResetExpirations":false,"codexResetLeadHours":6}"#,
+                false,
+            ),
+            (
+                r#"{"codexResetAlertsEnabled":true,"codexResetAnnouncements":false}"#,
+                true,
+            ),
+            (
+                r#"{"codexResetAlertsEnabled":false,"codexResetExpirations":true}"#,
+                false,
+            ),
+        ] {
+            let settings = read_settings(raw).unwrap();
+            assert_eq!(settings.codex_reset_alerts_enabled, enabled);
+            let saved = serde_json::to_value(settings).unwrap();
+            assert_eq!(saved["codexResetAlertsEnabled"], enabled);
+            assert!(saved.get("codexResetAnnouncements").is_none());
+            assert!(saved.get("codexResetExpirations").is_none());
+            assert!(saved.get("codexResetLeadHours").is_none());
+        }
     }
 }

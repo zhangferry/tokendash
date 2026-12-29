@@ -116,6 +116,7 @@ struct QuotaSnapshot: Codable, Identifiable {
     let freshness: String
     let windows: [QuotaWindow]
     let status: QuotaProviderStatus
+    var codexResets: CodexResets?
     var id: String { provider }
 
     var shouldDisplayPlan: Bool {

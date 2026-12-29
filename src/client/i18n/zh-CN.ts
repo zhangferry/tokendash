@@ -454,6 +454,11 @@ export const zhCN: Record<TranslationKey, string> = {
   'popover.plan.reset.onDate': '{date}',
 
   'popover.notify.quotaLow': '{provider} 额度不足',
+  'popover.reset.setting': 'Codex 重置提醒',
+  'popover.reset.settingsHint': '额外重置有预告时提醒，重置券到期前 24 小时提醒。',
+  'popover.reset.announce': '预计 {time} 后额外重置',
+  'popover.reset.post': '查看原帖',
+  'popover.reset.expires': '重置券{time} 到期',
   'popover.notify.quotaBody': '{window}：已用 {used}% — 剩余 {remaining}%',
   'popover.warning.partialData': '数据不完整：{agents} 不可用',
   'popover.warning.realtimeIncomplete': '实时数据不完整：{agents} 不可用',

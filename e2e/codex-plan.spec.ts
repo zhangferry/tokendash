@@ -3,6 +3,140 @@ import { mockApiRoutes } from './fixtures.js';
 
 test.use({ timezoneId: 'Asia/Shanghai' });
 
+test('an expiry alert focuses one static row, with alert controls only in Settings', async ({ page }) => {
+  const now = Date.parse('2026-12-27T21:00:00Z');
+  const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+  await page.clock.setFixedTime(now);
+  await page.setViewportSize({ width: 380, height: 310 });
+  await mockApiRoutes(page, { agents: ['codex'] });
+  let offline = false;
+  await page.route('**/api/quota*', route => offline ? route.abort() : route.fulfill({ json: { providers: [{
+    provider: 'codex', displayName: 'OpenAI Codex', freshness: 'live', planName: 'Pro',
+    fetchedAt: at(0), status: { state: 'ok' },
+    windows: [{ id: 'weekly', label: 'Weekly', durationMins: 10080, usedPercent: 4, remainingPercent: 96, resetsAt: at(164) }],
+    codexResets: {
+      availableCount: 3, credits: [{ id: 'later', expiresAt: at(11) }, { id: 'credit', expiresAt: at(9) }, { id: 'unknown' }],
+      announcement: { id: 'post', scheduledAt: at(2.25), sourceUrl: 'https://x.com/OpenAI/status/123' },
+    },
+  }] } }));
+  await page.goto('/menubar.html?lang=zh-CN&codexReset=credits');
+  const card = page.locator('.quota-card').filter({ hasText: 'OpenAI Codex' });
+  const expiry = card.locator('.reset-info').filter({ hasText: '重置券' });
+  const toggle = page.getByRole('checkbox', { name: 'Codex 重置提醒' });
+  await expect(expiry).toBeInViewport();
+  await expect(expiry).toHaveText('重置券今天 14:00 到期');
+  await expect(expiry.locator('summary, button, a, [tabindex]')).toHaveCount(0);
+  await expect(card.locator('details')).toHaveCount(0);
+  await expect(page.getByText('Codex 重置券即将到期')).toHaveCount(0);
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  const preview = card.locator('.upcoming');
+  await expect(preview.getByRole('link', { name: '预计 2h 15m 后额外重置' })).toHaveAttribute('href', 'https://x.com/OpenAI/status/123');
+  await expect(preview.getByRole('link', { name: /GPT Resets/ })).toHaveAttribute('href', 'https://gpt-resets.com/');
+  await expect(preview).not.toContainText(/预告可能|预告原文|常规重置|07:15/);
+  await expect(preview.locator('summary')).toHaveCount(0);
+  if (process.env.TOKENDASH_TEST_RENDER_DIR) {
+    await card.screenshot({ path: process.env.TOKENDASH_TEST_RENDER_DIR + '/tray.png' });
+  }
+  await page.getByTitle('打开设置').click();
+  await expect(toggle).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: /^Codex / })).toHaveCount(1);
+  await expect(page.getByText('额外重置有预告时提醒，重置券到期前 24 小时提醒。')).toBeVisible();
+  await expect(page.getByLabel('到期提醒时间')).toHaveCount(0);
+  const noticeSettings = page.locator('.card').filter({ has: toggle });
+  await expect(noticeSettings.getByRole('spinbutton')).toHaveValue('80');
+  if (process.env.TOKENDASH_TEST_RENDER_DIR) {
+    await noticeSettings.screenshot({ path: process.env.TOKENDASH_TEST_RENDER_DIR + '/tray-settings.png' });
+  }
+  await toggle.uncheck();
+  await page.locator('.settings-header button').click();
+  await expect(card.locator('.chip-pct')).toHaveText('4%');
+  await expect(card.locator('.reset-info')).toHaveCount(0);
+  await page.getByTitle('打开设置').click();
+  await expect(toggle).not.toBeChecked();
+  await expect(noticeSettings.getByRole('spinbutton')).toHaveValue('80');
+  await toggle.check();
+  await page.locator('.settings-header button').click();
+  await expect(expiry).toHaveText('重置券今天 14:00 到期');
+  await expect(preview).toBeVisible();
+  offline = true;
+  await page.locator('.refresh-btn').click();
+  await expect(card).toContainText('更新失败');
+  await expect(card.locator('.reset-info')).toHaveCount(0);
+});
+
+test('the first live expiry replaces the previous one and disappears when none remain', async ({ page }) => {
+  const now = Date.parse('2026-12-28T15:59:00Z');
+  const at = (seconds: number) => new Date(now + seconds * 1000).toISOString();
+  await page.clock.install({ time: now - 5_000 });
+  await page.clock.pauseAt(now);
+  await mockApiRoutes(page, { agents: ['codex'] });
+  await page.route('**/api/quota*', route => route.fulfill({ json: { providers: [{
+    provider: 'codex', displayName: 'OpenAI Codex', freshness: 'cached',
+    fetchedAt: at(0), status: { state: 'ok' },
+    windows: [{ id: 'weekly', label: 'Weekly', durationMins: 10080, usedPercent: 7, remainingPercent: 93, resetsAt: at(3600) }],
+    codexResets: { availableCount: 3, credits: [
+      { id: 'second', expiresAt: at(120) }, { id: 'first', expiresAt: at(15) }, { id: 'unknown' },
+    ] },
+  }] } }));
+  await page.goto('/menubar.html?lang=en');
+  const expiry = page.locator('.reset-info.urgent');
+  await expect(expiry).toHaveText('Reset credit expires today 23:59');
+  await page.clock.fastForward(15_000);
+  await expect(expiry).toHaveText('Reset credit expires tomorrow 00:01');
+  await page.clock.fastForward(45_000);
+  await expect(expiry).toHaveText('Reset credit expires today 00:01');
+  await page.clock.fastForward(60_000);
+  await expect(expiry).toHaveCount(0);
+});
+
+test('the announcement counts down and disappears at its deadline without a quota update', async ({ page }) => {
+  const now = Date.parse('2026-12-28T02:00:00Z');
+  await page.clock.install({ time: now - 5_000 });
+  await page.clock.pauseAt(now);
+  await page.setViewportSize({ width: 380, height: 310 });
+  await mockApiRoutes(page, { agents: ['codex'] });
+  await page.route('**/api/quota*', route => route.fulfill({ json: { providers: [{
+    provider: 'codex', displayName: 'OpenAI Codex', freshness: 'cached',
+    fetchedAt: new Date(now).toISOString(), status: { state: 'ok' },
+    windows: [{ id: 'weekly', label: 'Weekly', durationMins: 10080, usedPercent: 7, remainingPercent: 93,
+      resetsAt: new Date(now + 3_600_000).toISOString() }],
+    codexResets: { announcement: { id: 'post', scheduledAt: new Date(now + 90_000).toISOString(),
+      sourceUrl: 'https://x.com/OpenAI/status/123' } },
+  }] } }));
+  await page.goto('/menubar.html?lang=en&codexReset=announcement');
+  const preview = page.locator('.upcoming');
+  await expect(preview).toBeInViewport();
+  await expect(preview).toContainText('Extra reset in 1m');
+  await page.clock.fastForward(60_000);
+  await expect(preview).toContainText('Extra reset in <1m');
+  await page.clock.fastForward(30_000);
+  await expect(preview).toHaveCount(0);
+  await expect(page.locator('.chip-reset')).toBeVisible();
+});
+
+test('a recovered weekly quota only updates the original Codex progress bar', async ({ page }) => {
+  const now = Date.now();
+  const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+  await page.clock.setFixedTime(now);
+  await page.setViewportSize({ width: 380, height: 310 });
+  await mockApiRoutes(page, { agents: ['codex'] });
+  await page.route('**/api/quota*', route => route.fulfill({ json: { providers: [{
+    provider: 'codex', displayName: 'OpenAI Codex', freshness: 'cached',
+    fetchedAt: at(0), status: { state: 'ok' },
+    windows: [{ id: 'weekly', label: 'Weekly', durationMins: 10080, usedPercent: 7, remainingPercent: 93, resetsAt: at(167) }],
+    codexResets: { recovery: { id: 'week', detectedAt: at(-1), previousUsedPercent: 85, usedPercent: 2, resetsAt: at(167) } },
+  }] } }));
+  await page.goto('/menubar.html?lang=zh-CN');
+  const card = page.locator('.quota-card').filter({ hasText: 'OpenAI Codex' });
+  await expect(card).toBeVisible();
+  await expect(card.locator('.reset-info')).toHaveCount(0);
+  await expect(card).not.toContainText(/提前恢复|85% → 2%/);
+  await expect(card.locator('.chip-pct')).toHaveText('7%');
+  if (process.env.TOKENDASH_TEST_RENDER_DIR) {
+    await card.screenshot({ path: process.env.TOKENDASH_TEST_RENDER_DIR + '/tray-recovered.png' });
+  }
+});
+
 // Each pair is the stripe's actual start and end as a percentage of the track.
 function stripeBounds(stripes: Locator) {
   return stripes.evaluateAll(nodes => nodes.map(node => {

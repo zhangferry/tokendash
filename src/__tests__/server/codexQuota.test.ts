@@ -13,6 +13,7 @@ let binary: string;
 
 beforeEach(() => {
   vi.resetModules();
+  vi.stubEnv('TOKENDASH_DISABLE_RESET_FEED', '1');
   root = mkdtempSync(join(tmpdir(), 'tokendash-quota-'));
   official = join(root, 'official');
   usage = join(root, 'extra');

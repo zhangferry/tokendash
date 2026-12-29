@@ -1,6 +1,7 @@
 import SwiftUI
 import ServiceManagement
 import AppKit
+@preconcurrency import UserNotifications
 
 /// Pure AppKit entry point.
 ///
@@ -85,6 +86,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.contentViewController = hosting
+        if NotificationService.shared.isBundled {
+            UNUserNotificationCenter.current().delegate = self
+        }
 
         // ── Daemon + Badge ──
         let manager = DaemonManager()
@@ -128,7 +132,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Let AppKit finish installing the status item and panel before any
         // startup service work begins, so the very first click is responsive.
         DispatchQueue.main.async {
-            if SettingsStore.shared.lowQuotaNotificationsEnabled {
+            if SettingsStore.shared.lowQuotaNotificationsEnabled || SettingsStore.shared.codexResetAlertsEnabled {
                 NotificationService.shared.requestAuthorization()
             }
             UpdaterController.shared.start()
@@ -349,5 +353,32 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         statusItem.button?.toolTip = state.tooltipText
+    }
+}
+
+extension AppDelegate: UNUserNotificationCenterDelegate {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                             willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        guard notification.request.content.userInfo["codexReset"] != nil,
+              await MainActor.run(body: { SettingsStore.shared.codexResetAlertsEnabled }) else { return [] }
+        return [.banner, .list, .sound]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                             didReceive response: UNNotificationResponse) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let raw = response.notification.request.content.userInfo["codexReset"] as? String,
+              let kind = CodexResetKind(rawValue: raw) else { return }
+        await MainActor.run {
+            guard SettingsStore.shared.codexResetAlertsEnabled else { return }
+            state.showSettings = false
+            state.codexResetFocus = kind
+            if panel.isVisible {
+                panel.orderFrontRegardless()
+                panel.makeKey()
+            } else {
+                togglePopover()
+            }
+        }
     }
 }

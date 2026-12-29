@@ -8,7 +8,8 @@ struct PanelLayout {
     let height: CGFloat
 
     init(state: AppState) {
-        plans = CodingPlanSection(quotas: state.quotas, displayTime: state.quotaDisplayTime)
+        plans = CodingPlanSection(quotas: state.quotas, displayTime: state.quotaDisplayTime,
+                                  resetAlertsEnabled: SettingsStore.shared.codexResetAlertsEnabled)
         showCost = state.quotaLoadState == .loaded && plans.rows.isEmpty && state.todaySummary?.costAvailable == true
         warning = state.errorMessage ?? (state.quotaLoadState == .failed && plans.rows.isEmpty
             ? L10n.t(.quotaUnavailable) : nil)
@@ -42,8 +43,20 @@ struct PopoverView: View {
             if state.showSettings {
                 SettingsView()
             } else {
-                ScrollView(.vertical) {
-                    mainContent(layout)
+                ScrollViewReader { scroll in
+                    ScrollView(.vertical) {
+                        mainContent(layout)
+                    }
+                    .onChange(of: state.quotaLoadState == .loading ? nil : state.codexResetFocus, initial: true) { _, focus in
+                        guard let focus else { return }
+                        let resets = layout.plans.codexResets
+                        state.codexResetFocus = nil
+                        if (focus == .expiry && resets.creditDeadline != nil) || (focus == .advance && resets.announcement != nil) {
+                            DispatchQueue.main.async { scroll.scrollTo(focus, anchor: .center) }
+                        } else if let row = layout.plans.rows.first(where: { $0.provider == "codex" }) {
+                            DispatchQueue.main.async { scroll.scrollTo(row.id, anchor: .center) }
+                        }
+                    }
                 }
                 // A persistent macOS scrollbar otherwise takes width from the
                 // fixed 380 pt artwork when a short screen clips the panel.

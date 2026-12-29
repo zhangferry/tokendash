@@ -1,5 +1,10 @@
 # Changelog
 
+### v1.16.0
+- **Codex extra resets** — see a countdown in Coding Plans when an extra reset is announced. Open the countdown to read the original post or follow the GPT Resets link to the source. Once the reset takes effect, the usage bar reflects the updated allowance.
+- **Reset credit reminders** — TokenDash shows the nearest known expiry and sends a desktop notification on the first refresh within 24 hours of expiry. Once that credit is used or expires, the next eligible deadline appears.
+- **One switch for both reminders** — use **Settings → Notifications → Codex reset alerts** to show or hide both plan messages and their notifications. Regular quota bars and low quota alerts keep working independently.
+
 ### v1.15.0
 - **Usage replay** — select a day or hour in the Codex or Claude Code dashboard to see which devices drove a spike in tokens or cost. Open one of the top three local sessions to jump to the relevant task. Remote conversations stay on their devices.
 - **Five-hour and weekly pacing** — solid bars show actual usage. Stripes show how much more you could use now while staying on an even pace until reset. The estimate updates when you open the menu.

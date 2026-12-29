@@ -11,6 +11,7 @@ import { QuotaError } from './adapter.js';
 import { QuotaCache } from './cache.js';
 import { validateQuotaSnapshot } from './schemas.js';
 import { QuotaRatioEstimator } from './ratioEstimator.js';
+import { CodexResetTracker } from './codexResets.js';
 
 /**
  * Deep quota service. Owns discovery, concurrency, deduplication, caching,
@@ -31,6 +32,7 @@ export class QuotaService {
     private readonly configuredCache: QuotaProviderId[] | null = null,
     fetchTimeoutMs = 8_000,
     private readonly ratios = new QuotaRatioEstimator(),
+    private readonly resets = new CodexResetTracker(),
   ) {
     this.fetchTimeoutMs = fetchTimeoutMs;
   }
@@ -67,12 +69,17 @@ export class QuotaService {
     return p;
   }
 
-  /**
-   * Fetch all configured providers concurrently. Partial success: one
-   * provider's failure never breaks the others. Order = registry order.
-   */
-  async fetchAll(): Promise<QuotaResponse> {
-    const ids = this.configuredCache ?? (await this.discover());
+  /** Background Codex checks should not wake unrelated providers. */
+  private async configuredProviders(only?: QuotaProviderId): Promise<QuotaProviderId[]> {
+    if (!only) return this.configuredCache ?? this.discover();
+    if (this.configuredCache) return this.configuredCache.filter(id => id === only);
+    const adapter = this.registry.get(only);
+    return adapter && await safeIsConfigured(adapter) ? [only] : [];
+  }
+
+  /** Fetch configured providers concurrently, returning partial results in registry order. */
+  async fetchAll(only?: QuotaProviderId): Promise<QuotaResponse> {
+    const ids = await this.configuredProviders(only);
     const byId = new Map<string, QuotaSnapshot>();
     const snapshots = await Promise.all(ids.map((id) => this.fetchOne(id)));
     // Preserve registry order regardless of completion order.
@@ -84,8 +91,8 @@ export class QuotaService {
   }
 
   /** Force a refresh of all configured providers, bypassing the cache. */
-  async refreshAll(): Promise<QuotaResponse> {
-    const ids = this.configuredCache ?? (await this.discover());
+  async refreshAll(only?: QuotaProviderId): Promise<QuotaResponse> {
+    const ids = await this.configuredProviders(only);
     const snapshots = await Promise.all(ids.map((provider) => {
       const adapter = this.registry.get(provider);
       if (!adapter) return Promise.resolve(null);
@@ -156,7 +163,7 @@ export class QuotaService {
       );
       const validated = validateQuotaSnapshot(snapshot);
       if ((this.fetchGeneration.get(adapter.provider) ?? 0) !== generation) return validated;
-      const current = this.ratios.observe(validated);
+      const current = this.resets.observe(this.ratios.observe(validated), snapshot.codexWeekKey);
       this.cache.set(current);
       return current;
     } catch (err) {

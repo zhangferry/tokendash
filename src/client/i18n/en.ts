@@ -466,6 +466,11 @@ export const en = {
   'popover.plan.reset.onDate': 'on {date}',
 
   'popover.notify.quotaLow': '{provider} quota low',
+  'popover.reset.setting': 'Codex reset alerts',
+  'popover.reset.settingsHint': 'Get notified when an extra reset is announced and 24 hours before a reset credit expires.',
+  'popover.reset.announce': 'Extra reset in {time}',
+  'popover.reset.post': 'Original post',
+  'popover.reset.expires': 'Reset credit expires {time}',
   'popover.notify.quotaBody': '{window}: {used}% used — {remaining}% left',
   'popover.warning.partialData': 'Partial data: {agents} unavailable',
   'popover.warning.realtimeIncomplete': 'Realtime data incomplete: {agents} unavailable',

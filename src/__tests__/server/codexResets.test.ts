@@ -23,11 +23,11 @@ function observe(tracker: CodexResetTracker, snapshot: QuotaSnapshot & { codexWe
   return tracker.observe(validateQuotaSnapshot(snapshot), snapshot.codexWeekKey).codexResets?.recovery;
 }
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); });
 
 describe('Codex reset credits', () => {
   it('keeps the authoritative total, filters stale details, never transmits redemption or account IDs', () => {
-    vi.useFakeTimers().setSystemTime(now);
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(now);
     const credit = { id: 'opaque-secret', expiresAt: now / 1000 + 3600, status: 'available' };
     const snapshot = codexSnapshot({ accountId: 'private-account', rateLimitResetCredits: {
       availableCount: 6, credits: [credit, credit, { ...credit, id: 'none', expiresAt: null },
@@ -107,7 +107,7 @@ describe('early weekly recovery', () => {
       accountId: 'one', ordinaryUsageAllowed, rateLimits: { primary: { usedPercent: 0, windowDurationMins: 300 },
         secondary: { usedPercent, windowDurationMins: week, resetsAt: (now + min * (usedPercent === 100 ? 300 : week)) / 1000 } },
     });
-    vi.useFakeTimers().setSystemTime(now - min);
+    vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(now - min);
     observe(tracker, sample(100, false));
     vi.setSystemTime(now);
     expect(observe(tracker, sample())).toBeUndefined();

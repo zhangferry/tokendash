@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -80,6 +80,62 @@ afterEach(async () => {
 });
 
 describe('SSH devices', () => {
+  it('only suggests literal Host aliases from the local config without connecting or following Include', async () => {
+    const dir = join(root, '.ssh');
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'other'), 'Host ignored-include');
+    writeFileSync(join(dir, 'config'), [
+      '# Host commented',
+      'Include other',
+      '  hOsT   Studio work-box   # local comment',
+      '    HostName hidden.example.com',
+      '    User secret-name',
+      '    IdentityFile ~/.ssh/private-key',
+      'Match exec "echo hidden-command"',
+      'Host=studio "Build_1" work-box',
+      'Host = lab.local \t Work-Box',
+      'Host * !blocked test? *.prod [abc] user@server :bad -V $(cmd) foo/bar',
+      'Host "not an alias" ' + 'x'.repeat(256),
+    ].join('\r\n'));
+    const response = await fetch(url + '/settings/ssh-devices/aliases');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ aliases: ['Studio', 'work-box', 'Build_1', 'lab.local'] });
+    expect(await get('/settings/ssh-devices')).toEqual({ devices: [] });
+    expect(ssh).not.toHaveBeenCalled();
+  });
+
+  it('keeps manual entry available for missing or oversized configs and bounds suggestions', async () => {
+    const path = '/settings/ssh-devices/aliases';
+    expect(await get(path)).toEqual({ aliases: [] });
+    const dir = join(root, '.ssh');
+    mkdirSync(dir);
+    const config = join(dir, 'config');
+    writeFileSync(config, 'Host huge\n#' + 'x'.repeat(1024 * 1024));
+    expect(await get(path)).toEqual({ aliases: [] });
+    writeFileSync(config, Array.from({ length: 1000 }, (_, i) => 'Host dev-' + i).join('\n'));
+    expect((await get(path)).aliases).toEqual(Array.from({ length: 256 }, (_, i) => 'dev-' + i));
+    expect(ssh).not.toHaveBeenCalled();
+  });
+
+  it.runIf(process.platform !== 'win32')('does not follow an SSH config symlink to another file', async () => {
+    const dir = join(root, '.ssh');
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'other'), 'Host private-name');
+    symlinkSync('other', join(dir, 'config'));
+    expect(await get('/settings/ssh-devices/aliases')).toEqual({ aliases: [] });
+    expect(ssh).not.toHaveBeenCalled();
+  });
+
+  it('protects aliases with the same origin checks as saved SSH devices', async () => {
+    const path = url + '/settings/ssh-devices/aliases';
+    const denied = await fetch(path, { headers: { Origin: 'https://other.test' } });
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toEqual({ error: 'forbidden' });
+    expect((await fetch(path, { headers: { Origin: new URL(url).origin } })).status).toBe(200);
+    expect(ssh).not.toHaveBeenCalled();
+  });
+
   it('replaces the settings file privately when saving a device', async () => {
     const file = join(root, 'settings.json');
     writeFileSync(file, '{}', { mode: 0o644 });

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { useI18n } from '../../client/i18n/I18nProvider.js';
+import { SshDevicesSheet } from './SshDevicesSheet.js';
 import type { QuotaProviderStatus, QuotaSnapshot } from '../../server/quota/types.js';
 import type { TranslationKey } from '../../client/i18n/en.js';
 import { EDITABLE_PROVIDERS, validateCredential } from '../api.js';
@@ -21,6 +22,7 @@ interface SettingsViewProps {
   onPatch: (patch: Partial<DesktopSettings>) => void;
   /** Applies the language to the panel now and persists it with the desktop settings. */
   onLanguageChange: (language: DesktopLanguage) => void;
+  onSshSaved: () => void;
   onClose: () => void;
 }
 
@@ -194,9 +196,9 @@ function CredentialSheet({ onClose, onSaved }: { onClose: () => void; onSaved: (
   );
 }
 
-export function SettingsView({ settings, quotas, version, onPatch, onLanguageChange, onClose }: SettingsViewProps) {
-  const { language, t } = useI18n();
-  const [showCredentials, setShowCredentials] = useState(false);
+export function SettingsView({ settings, quotas, version, onPatch, onLanguageChange, onSshSaved, onClose }: SettingsViewProps) {
+  const { t } = useI18n();
+  const [sheet, setSheet] = useState<'credentials' | 'ssh' | null>(null);
   const connected = quotas.filter((quota) => quota.status.state === 'ok').length;
 
   return (
@@ -275,13 +277,13 @@ export function SettingsView({ settings, quotas, version, onPatch, onLanguageCha
           <div className="row">
             <span className="row-label">
               {t('ssh.devices')}
-              <span className="row-hint">{t('popover.settings.codexPathsHint')}</span>
+              <span className="row-hint">{t('ssh.trayHint')}</span>
             </span>
             <button
               type="button"
               className="text-btn"
               aria-label={`${t('popover.settings.configure')} ${t('ssh.devices')}`}
-              onClick={() => void openExternal(`${window.location.origin}/?lang=${language}#ssh-devices`)}
+              onClick={() => setSheet('ssh')}
             >
               {t('popover.settings.configure')}
             </button>
@@ -296,7 +298,7 @@ export function SettingsView({ settings, quotas, version, onPatch, onLanguageCha
                 ? t('popover.settings.apiCredentialsConnected', { count: connected })
                 : t('popover.settings.apiCredentials')}
             </span>
-            <button type="button" className="text-btn" onClick={() => setShowCredentials(true)}>
+            <button type="button" className="text-btn" onClick={() => setSheet('credentials')}>
               {t('popover.settings.manage')}
             </button>
           </div>
@@ -347,8 +349,9 @@ export function SettingsView({ settings, quotas, version, onPatch, onLanguageCha
         </div>
       </div>
 
-      {showCredentials ? (
-        <CredentialSheet onClose={() => setShowCredentials(false)} onSaved={() => undefined} />
+      {sheet === 'ssh' && <SshDevicesSheet onClose={() => setSheet(null)} onSaved={onSshSaved} />}
+      {sheet === 'credentials' ? (
+        <CredentialSheet onClose={() => setSheet(null)} onSaved={() => undefined} />
       ) : null}
     </div>
   );

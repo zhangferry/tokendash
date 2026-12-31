@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useI18n } from '../../client/i18n/I18nProvider.js';
 import type { QuotaProviderStatus, QuotaWindow } from '../../server/quota/types.js';
 import type { TranslationKey } from '../../client/i18n/en.js';
@@ -139,6 +140,11 @@ function WindowChip({ window, group, showPace }: { window: QuotaWindow; group: Q
 
 export function CodingPlanSection({ quotas, quotaLoadState, resetAlertsEnabled, resetTarget }: CodingPlanSectionProps) {
   const { t, locale } = useI18n();
+  const codexCard = useRef<HTMLDivElement>(null);
+  const hasCodex = quotas.some(quota => quota.provider === 'codex');
+  useEffect(() => {
+    if (resetTarget.kind === 'plan') codexCard.current?.scrollIntoView({ block: 'nearest' });
+  }, [resetTarget, hasCodex]);
   return (
     <div className="section" style={{ paddingBottom: 10 }}>
       <div className="section-head">
@@ -162,7 +168,7 @@ export function CodingPlanSection({ quotas, quotaLoadState, resetAlertsEnabled, 
               }, new Map<string, QuotaWindow[]>())]
               : [['', windows] as const];
             return (
-              <div className="quota-card" key={quota.provider}>
+              <div className="quota-card" key={quota.provider} ref={quota.provider === 'codex' ? codexCard : undefined}>
                 <div className="quota-title">
                   <span className="quota-name">{quota.displayName}</span>
                   {quota.planName ? <span className="quota-plan">{quota.planName}</span> : null}

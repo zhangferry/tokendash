@@ -38,8 +38,16 @@ final class CodexResetPanelTests: XCTestCase {
         XCTAssertEqual(compactDuration(minutes: 8 * 1440 + 360, includeHoursAfterDays: true), "8d 6h")
     }
 
-    func testRecoveryOnlyUpdatesThePlanAndDoesNotTakeUpAnyExtraHeight() {
-        let plan = CodingPlanSection(quotas: [quota(used: 1)], displayTime: now)
+    func testNotificationOnlyEventsDoNotTakeUpAnyExtraHeight() throws {
+        let json = """
+        {"watch":{"id":"new","observedAt":"2026-12-27T01:20:00Z","expiresAt":"2026-12-28T01:20:00Z"},
+         "recovery":{"id":"week","detectedAt":"2026-12-27T01:18:00.000Z","previousUsedPercent":82,
+                     "usedPercent":1,"resetsAt":"2027-01-03T01:15:00Z"}}
+        """
+        let data = try JSONDecoder().decode(CodexResets.self, from: Data(json.utf8))
+        let plan = CodingPlanSection(quotas: [quota(data, used: 1)], displayTime: now)
+        XCTAssertNotNil(plan.codexResets.watch)
+        XCTAssertNotNil(plan.codexResets.recovery)
         XCTAssertEqual(plan.preferredHeight, CodingPlanSection(quotas: [quota()], displayTime: now).preferredHeight)
         XCTAssertEqual(plan.rows.first?.windows.first?.usedPercent, 1)
         XCTAssertEqual(plan.codexResets.panelRowCount, 0)

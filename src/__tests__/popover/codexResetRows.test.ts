@@ -36,10 +36,11 @@ describe('Codex reset messages in the tray', () => {
     expect(creditTime(at(30, 4), clock, 'en-US')).toBe('Dec 30 04:00');
   });
 
-  it('keeps only active announcements and ignores legacy recovery data', () => {
-    const legacy = { announcement, recovery };
-    expect(activeResets(legacy, now)).toEqual({ announcement, expiry: undefined, creditChange: Infinity });
-    expect(activeResets(legacy, now + day).announcement).toBeUndefined();
+  it('never presents a hint expiry or recovery time as a countdown', () => {
+    const alerts = { watch: { id: 'hint', observedAt: iso(-1), expiresAt: iso(day) }, recovery };
+    expect(activeResets(alerts, now)).toEqual({ announcement: undefined, expiry: undefined, creditChange: Infinity });
+    expect(activeResets({ ...alerts, announcement }, now).announcement).toEqual(announcement);
+    expect(activeResets({ ...alerts, announcement }, now + day).announcement).toBeUndefined();
   });
 
   it('keeps the announcement relative, including the last minute and remote dates', () => {

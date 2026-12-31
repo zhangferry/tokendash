@@ -44,6 +44,8 @@ export const CodexResetRecoverySchema = z.object({
   previousUsedPercent: z.number().min(0).max(100),
   usedPercent: z.number().min(0).max(100),
   resetsAt: z.iso.datetime(),
+  announcementId: z.string().min(1).optional(),
+  watchId: z.string().min(1).optional(),
 });
 
 const codexResets = z.object({
@@ -51,6 +53,11 @@ const codexResets = z.object({
     id: z.string().min(1),
     scheduledAt: z.iso.datetime(),
     sourceUrl: z.url(),
+  }).optional(),
+  watch: z.object({
+    id: z.string().min(1),
+    observedAt: z.iso.datetime(),
+    expiresAt: z.iso.datetime(),
   }).optional(),
   recovery: CodexResetRecoverySchema.optional(),
   availableCount: z.number().int().nonnegative().optional(),

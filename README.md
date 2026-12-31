@@ -77,7 +77,9 @@ In the Codex or Claude Code dashboard, select **Usage replay** on the model tren
 
 ### SSH Devices
 
-Open **Settings → SSH devices** in the dashboard, or **Settings → Data Sources → SSH Devices** in the desktop app. Enter an existing SSH alias such as `dev-box` or an address such as `me@workstation` and choose **Connect and add**. You can start with an empty local profile.
+Open **Settings → Data Sources → SSH Devices → Configure** in the menu bar or tray. You can add, sync, pause and remove devices here or in **Settings → SSH devices** on the web dashboard. Both views use the same local device list.
+
+In the desktop app, select a host from the dropdown or enter an SSH alias such as `dev-box` or an address such as `me@workstation`. Choose **Connect and add** to test the connection and save the device after a successful sync. Selecting a suggestion only fills in the field. Suggestions come from literal `Host` names in `~/.ssh/config`. If an alias is defined in an included file, you can still enter it manually.
 
 - The computer running TokenDash needs OpenSSH and a trusted host key. Check that `ssh -o BatchMode=yes -o ClearAllForwardings=yes dev-box python3 --version` succeeds without a prompt. Set custom ports, usernames and keys in `~/.ssh/config`.
 - The remote account needs Python 3 and readable Codex or Claude Code history. TokenDash runs a read-only script over SSH. It checks Codex live and archived sessions under `~/.codex` and Claude Code projects under `~/.claude`. It honors `CODEX_HOME` and `CLAUDE_CONFIG_DIR` when set in the remote SSH environment.
@@ -240,12 +242,19 @@ The last reading and a hashed account and plan identifier stay in
 Older Codex versions may omit account information or individual credit
 deadlines. A count alone cannot trigger an expiry reminder.
 
-**Settings → Notifications → Codex reset alerts** controls both plan messages
-and their desktop notifications. It defaults to on. TokenDash alerts you when
-an extra reset is announced and on the first refresh within 24 hours of a
-credit's expiry. Credits with the same deadline share a reminder. Turning the
-switch off hides both messages and stops their notifications. The usage bars
-and low quota alerts are unaffected.
+**Settings → Notifications → Codex reset alerts** controls the plan messages
+and desktop notifications. It defaults to on. A scheduled extra reset gets a
+countdown. When [GPT Resets](https://gpt-resets.com/) flags a possible full reset
+from a monitored public post without a specific time, TokenDash sends a
+notification only. Statistical forecasts do not trigger alerts.
+
+If you missed the advance notice, TokenDash can send one notification when it
+detects an early weekly reset on your account. It shows the change in weekly
+usage without adding a row to the panel. Regular weekly renewals do not trigger
+this notification. Reset credits still get a reminder on the first refresh
+within 24 hours of expiry. Credits with the same deadline share a reminder.
+Turning the switch off hides both plan messages and stops reset notifications.
+The usage bars and low quota alerts are unaffected.
 
 ## How costs are estimated
 

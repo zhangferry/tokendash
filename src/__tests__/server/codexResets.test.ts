@@ -52,6 +52,53 @@ describe('Codex reset credits', () => {
 });
 
 describe('early weekly recovery', () => {
+  it('links the same reset to earlier alerts even if the feed cleared before the account caught up', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'td-reset-'));
+    const file = join(dir, 'state.json');
+    const watch = { id: '123', observedAt: iso(-5), expiresAt: iso(120) };
+    const announcement = { id: '456', scheduledAt: iso(55), sourceUrl: 'https://x.com/OpenAI/status/456' };
+    try {
+      const tracker = new CodexResetTracker(file);
+      const first = reading(0, 20, 4000);
+      const initial = validateQuotaSnapshot({ ...first, codexResets: { watch } });
+      expect(tracker.observe(initial, first.codexWeekKey).codexResets).toEqual({ watch });
+      observe(tracker, { ...reading(15, 24, 4000), codexResets: { announcement } });
+      observe(tracker, reading(56, 27, 4000));
+      const after = new CodexResetTracker(file);
+      const recovery = observe(after, reading(70, 0, week + 62));
+      expect(recovery).toMatchObject({ previousUsedPercent: 27, usedPercent: 0, announcementId: '456', watchId: '123' });
+      expect(observe(new CodexResetTracker(file), reading(90, 1, week + 62))).toEqual(recovery);
+      observe(after, reading(100, 5, week + 62));
+      const next = observe(after, reading(130, 0, week + 125));
+      expect(next).toBeDefined();
+      expect(next?.announcementId).toBeUndefined();
+      expect(next?.watchId).toBeUndefined();
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('retires a cached hint on recovery and keeps a new hint separate', () => {
+    const tracker = new CodexResetTracker();
+    const check = (sample: ReturnType<typeof reading>, id: string, at: number) => {
+      const watch = { id, observedAt: iso(at), expiresAt: iso(160) };
+      return tracker.observe(validateQuotaSnapshot({ ...sample, codexResets: { watch } }), sample.codexWeekKey).codexResets;
+    };
+    expect(check(reading(0, 27, 4000), '1', -1)?.watch?.id).toBe('1');
+    const result = check(reading(60, 0, week + 55), '1', -1);
+    expect(result?.watch).toBeUndefined();
+    expect(result?.recovery?.watchId).toBe('1');
+    expect(check(reading(65, 2, week + 55), '1', -1)?.watch).toBeUndefined();
+    expect(check(reading(80, 3, week + 55), '2', 70)?.watch?.id).toBe('2');
+  });
+
+  it('does not associate an old expired watch with a later reset', () => {
+    const tracker = new CodexResetTracker();
+    const watch = { id: '123', observedAt: iso(-5), expiresAt: iso(10) };
+    observe(tracker, { ...reading(0, 27, 4000), codexResets: { watch } });
+    const recovery = observe(tracker, reading(1450, 0, week + 1445));
+    expect(recovery).toBeDefined();
+    expect(recovery?.watchId).toBeUndefined();
+  });
+
   it('retires a previously shown countdown after recovery, without hiding credits or later announcements', () => {
     const tracker = new CodexResetTracker();
     const check = (sample: ReturnType<typeof reading>, id: string, availableCount: number) => {
@@ -66,7 +113,9 @@ describe('early weekly recovery', () => {
     expect(check(reading(70, 2, week + 55), '1', 1)?.announcement).toBeUndefined();
     expect(check(reading(80, 5, week + 55), '2', 1)?.announcement?.id).toBe('2');
     // A credit redemption can reset one account before the public event.
-    expect(check(reading(85, 0, week + 83), '2', 0)?.announcement?.id).toBe('2');
+    const redeemed = check(reading(85, 0, week + 83), '2', 0);
+    expect(redeemed?.announcement?.id).toBe('2');
+    expect(redeemed?.recovery).toBeUndefined();
   });
 
   it('survives restarts and carries the original observed change for only one day', () => {

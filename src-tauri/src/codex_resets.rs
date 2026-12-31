@@ -13,6 +13,8 @@ use crate::{
 };
 
 const DAY: i64 = 86_400;
+// Allow a one-hour rollout delay, then one day each for detection and delivery.
+const PREVIEW_RETENTION: i64 = 3600 + 2 * DAY;
 type Delivered = BTreeMap<String, i64>;
 pub static ALERTS_CHANGED: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
@@ -122,6 +124,28 @@ struct Alert {
     target: &'static str,
 }
 
+fn event_id(event: &Value) -> Option<&str> {
+    event["id"]
+        .as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 256)
+}
+
+fn recovery_change(event: &Value, now: i64) -> Option<(i64, u8, u8)> {
+    event_id(event)?;
+    let detected = time(&event["detectedAt"])?;
+    let before = event["previousUsedPercent"].as_f64()?;
+    let after = event["usedPercent"].as_f64()?;
+    if !(0..DAY).contains(&(now - detected))
+        || time(&event["resetsAt"])? <= now
+        || before > 100.0
+        || after < 0.0
+        || before - after < 1.0
+    {
+        return None;
+    }
+    Some((detected + DAY, before.round() as u8, after.round() as u8))
+}
+
 fn evaluate(
     data: &Value,
     prefs: &DesktopSettings,
@@ -143,12 +167,21 @@ fn evaluate(
     }
     let resets = &quota["codexResets"];
     let zh = prefs.resolved_language() == "zh-CN";
-    delivered.retain(|_, expiry| *expiry > now);
+    // Preserve the v1 file format and honor previews sent before an upgrade.
+    delivered.retain(|key, expiry| {
+        *expiry > now
+            || ((key.starts_with("announcement:") || key.starts_with("watch:"))
+                && *expiry > now - PREVIEW_RETENTION)
+    });
+    let recovery = &resets["recovery"];
+    let change = recovery_change(recovery, now);
+    let announcement_id = change.and_then(|_| recovery["announcementId"].as_str());
+    let watch_id = change.and_then(|_| recovery["watchId"].as_str());
+    let notified = announcement_id
+        .is_some_and(|id| delivered.contains_key(&format!("announcement:{id}")))
+        || watch_id.is_some_and(|id| delivered.contains_key(&format!("watch:{id}")));
     let mut mark = |kind: &str, event: &Value, expiry: i64| -> bool {
-        let Some(id) = event["id"]
-            .as_str()
-            .filter(|s| !s.is_empty() && s.len() <= 256)
-        else {
+        let Some(id) = event_id(event) else {
             return false;
         };
         let key = format!("{kind}:{id}");
@@ -157,6 +190,11 @@ fn evaluate(
         }
         delivered.insert(key, expiry);
         true
+    };
+    let default_title = if zh {
+        "Codex 重置提醒"
+    } else {
+        "Codex reset update"
     };
     let mut parts = Vec::new();
     if resets["availableCount"].as_u64().unwrap_or(0) > 0 {
@@ -177,6 +215,7 @@ fn evaluate(
                 let at = local(until);
                 parts.push((
                     "credits",
+                    default_title,
                     if zh {
                         format!("重置券 {at} 到期。")
                     } else {
@@ -187,11 +226,15 @@ fn evaluate(
         }
     }
     let announcement = &resets["announcement"];
-    if let Some(when) = time(&announcement["scheduledAt"]) {
-        if when > now && mark("announcement", announcement, when) {
+    let watch = &resets["watch"];
+    if let Some(when) = time(&announcement["scheduledAt"]).filter(|&time| {
+        time > now && event_id(announcement).is_some_and(|id| Some(id) != announcement_id)
+    }) {
+        if mark("announcement", announcement, when) {
             let remaining = countdown(when - now);
             parts.push((
                 "announcement",
+                default_title,
                 if zh {
                     format!("预计 {remaining} 后额外重置。")
                 } else {
@@ -199,17 +242,55 @@ fn evaluate(
                 },
             ));
         }
+    } else if let Some(until) = time(&watch["expiresAt"]) {
+        if until > now
+            && time(&watch["observedAt"]).is_some_and(|at| at <= now)
+            && event_id(watch) != watch_id
+            && mark("watch", watch, until)
+        {
+            parts.push((
+                "plan",
+                if zh {
+                    "Codex 额外重置提醒"
+                } else {
+                    "Possible Codex reset"
+                },
+                if zh {
+                    "近期可能会重置额度，具体时间尚未确定。"
+                } else {
+                    "An extra reset may be coming. No time has been confirmed."
+                }
+                .into(),
+            ));
+        }
     }
-    let target = parts.first()?.0;
-    let title = if zh {
-        "Codex 重置提醒"
+    if let Some((until, before, after)) = change {
+        if !notified && mark("recovery", recovery, until) {
+            parts.push((
+                "plan",
+                if zh {
+                    "Codex 周额度已重置"
+                } else {
+                    "Codex weekly limit reset"
+                },
+                if zh {
+                    format!("本周已用额度从 {before}% 降至 {after}%。")
+                } else {
+                    format!("Weekly usage dropped from {before}% to {after}%.")
+                },
+            ));
+        }
+    }
+    let &(target, first_title, _) = parts.first()?;
+    let title = if parts.len() == 1 {
+        first_title
     } else {
-        "Codex reset update"
+        default_title
     }
     .to_string();
     let body = parts
         .into_iter()
-        .map(|(_, text)| text)
+        .map(|(_, _, text)| text)
         .collect::<Vec<_>>()
         .join(" ");
     Some(Alert {
@@ -355,7 +436,7 @@ mod tests {
     }
 
     #[test]
-    fn only_upcoming_announcements_and_expiring_credits_trigger_alerts() {
+    fn incomplete_recovery_does_not_block_scheduled_alerts() {
         let mut delivered = Delivered::new();
         let prefs = DesktopSettings {
             language: "en".into(),
@@ -377,6 +458,131 @@ mod tests {
             json!({"id":"post3","scheduledAt":at(3 * DAY)});
         let distant = evaluate(&input, &prefs, NOW, &mut delivered).unwrap();
         assert_eq!(distant.body, "Extra reset in 3d.");
+    }
+
+    fn snapshot(resets: Value) -> Value {
+        let mut input = data();
+        input["providers"][0]["codexResets"] = resets;
+        input
+    }
+
+    fn watch() -> Value {
+        json!({"id":"hint1","observedAt":at(-60),"expiresAt":at(3600)})
+    }
+
+    fn recovery() -> Value {
+        json!({"id":"week1","detectedAt":at(-60),"resetsAt":at(6 * DAY),
+               "previousUsedPercent":27,"usedPercent":0})
+    }
+
+    #[test]
+    fn plan_only_alerts_are_localized_and_deduplicated_after_delivery() {
+        for (event, zh_title, zh_body, en_title, en_body) in [
+            (
+                json!({"watch": watch()}),
+                "Codex 额外重置提醒",
+                "近期可能会重置额度，具体时间尚未确定。",
+                "Possible Codex reset",
+                "An extra reset may be coming. No time has been confirmed.",
+            ),
+            (
+                json!({"recovery": recovery()}),
+                "Codex 周额度已重置",
+                "本周已用额度从 27% 降至 0%。",
+                "Codex weekly limit reset",
+                "Weekly usage dropped from 27% to 0%.",
+            ),
+        ] {
+            let input = snapshot(event);
+            let mut delivered = Delivered::new();
+            let mut prefs = DesktopSettings {
+                codex_reset_alerts_enabled: false,
+                language: "zh-CN".into(),
+                ..Default::default()
+            };
+            assert!(evaluate(&input, &prefs, NOW, &mut delivered).is_none());
+            assert!(delivered.is_empty());
+            prefs.codex_reset_alerts_enabled = true;
+            let first = evaluate(&input, &prefs, NOW, &mut delivered.clone()).unwrap();
+            assert_eq!(first.target, "plan");
+            assert_eq!(first.title, zh_title);
+            assert_eq!(first.body, zh_body);
+            // If the OS rejected the first attempt, the committed history is empty.
+            prefs.language = "en".into();
+            let retry = evaluate(&input, &prefs, NOW, &mut delivered).unwrap();
+            assert_eq!(retry.title, en_title);
+            assert_eq!(retry.body, en_body);
+            let mut reloaded =
+                serde_json::from_slice(&serde_json::to_vec(&delivered).unwrap()).unwrap();
+            assert!(evaluate(&input, &prefs, NOW, &mut reloaded).is_none());
+        }
+    }
+
+    #[test]
+    fn suppresses_recovery_only_if_a_linked_preview_was_delivered() {
+        let prefs = DesktopSettings::default();
+        let mut recovered = recovery();
+        recovered["announcementId"] = json!("post1");
+        recovered["watchId"] = json!("hint1");
+        let input = snapshot(json!({
+            "recovery":recovered, "watch":watch(),
+            "announcement":{"id":"post1","scheduledAt":at(3600)}
+        }));
+        for id in ["announcement:post1", "watch:hint1"] {
+            // A delayed quota refresh can arrive after the advertised deadline.
+            let mut delivered = Delivered::from([(id.to_string(), NOW - 2 * DAY - 60)]);
+            assert!(evaluate(&input, &prefs, NOW, &mut delivered).is_none());
+        }
+        let mut delivered = Delivered::from([("watch:another".into(), NOW + DAY)]);
+        let alert = evaluate(&input, &prefs, NOW, &mut delivered).unwrap();
+        assert_eq!(alert.target, "plan");
+        assert!(alert.body.contains("27%"));
+        assert_eq!(delivered.len(), 2);
+        assert!(evaluate(&input, &prefs, NOW, &mut delivered).is_none());
+    }
+
+    #[test]
+    fn prioritizes_the_schedule_and_combines_a_missed_reset_with_expiry() {
+        let prefs = DesktopSettings::default();
+        let mut delivered = Delivered::new();
+        let input = snapshot(json!({
+            "watch":watch(), "announcement":{"id":"post1","scheduledAt":at(3600)}
+        }));
+        let alert = evaluate(&input, &prefs, NOW, &mut delivered).unwrap();
+        assert_eq!(alert.target, "announcement");
+        assert_eq!(delivered.len(), 1);
+        assert!(evaluate(&input, &prefs, NOW, &mut delivered).is_none());
+        let combined = snapshot(json!({
+            "recovery":recovery(), "availableCount":1,
+            "credits":[{"id":"expiring", "expiresAt":at(600)}]
+        }));
+        let alert = evaluate(&combined, &prefs, NOW, &mut delivered).unwrap();
+        assert_eq!(alert.target, "credits");
+        assert!(alert.body.contains("27%"));
+        assert!(delivered.contains_key("credit:expiring"));
+        assert!(delivered.contains_key("recovery:week1"));
+    }
+
+    #[test]
+    fn skips_invalid_and_expired_plan_only_events() {
+        let mut delivered = Delivered::new();
+        for (kind, mut event, key, value) in [
+            ("watch", watch(), "observedAt", json!(at(1))),
+            ("watch", watch(), "expiresAt", json!(at(0))),
+            ("watch", watch(), "id", json!("")),
+            ("recovery", recovery(), "detectedAt", json!(at(-DAY))),
+            ("recovery", recovery(), "detectedAt", json!(at(1))),
+            ("recovery", recovery(), "resetsAt", json!(at(0))),
+            ("recovery", recovery(), "previousUsedPercent", json!(101)),
+            ("recovery", recovery(), "usedPercent", json!(-1)),
+            ("recovery", recovery(), "usedPercent", json!(26.4)),
+            ("recovery", recovery(), "usedPercent", json!(27)),
+        ] {
+            event[key] = value;
+            let input = snapshot(json!({(kind): event}));
+            assert!(evaluate(&input, &DesktopSettings::default(), NOW, &mut delivered).is_none());
+        }
+        assert!(delivered.is_empty());
     }
 
     #[test]

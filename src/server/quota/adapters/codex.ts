@@ -82,10 +82,14 @@ export const codexAdapter: QuotaAdapter = {
   },
 
   async fetch() {
-    const [result, announcement] = await Promise.all([queryRateLimits(), getCodexAnnouncement()]);
+    const [result, news] = await Promise.all([queryRateLimits(), getCodexAnnouncement()]);
     const snapshot = codexSnapshot(result);
-    if (announcement && Date.parse(announcement.scheduledAt) > Date.parse(snapshot.fetchedAt)) {
-      snapshot.codexResets = { ...snapshot.codexResets, announcement };
+    if (news) {
+      const scheduled = 'scheduledAt' in news;
+      if (Date.parse(scheduled ? news.scheduledAt : news.expiresAt) > Date.parse(snapshot.fetchedAt)) {
+        const update = scheduled ? { announcement: news } : { watch: news };
+        snapshot.codexResets = { ...snapshot.codexResets, ...update };
+      }
     }
     return snapshot;
   },

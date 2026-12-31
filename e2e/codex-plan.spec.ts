@@ -40,7 +40,7 @@ test('an expiry alert focuses one static row, with alert controls only in Settin
   await page.getByTitle('打开设置').click();
   await expect(toggle).toBeChecked();
   await expect(page.getByRole('checkbox', { name: /^Codex / })).toHaveCount(1);
-  await expect(page.getByText('额外重置有预告时提醒，重置券到期前 24 小时提醒。')).toBeVisible();
+  await expect(page.getByText('有额外重置消息时提醒，错过预告时在重置后补发。重置券到期前 24 小时提醒。')).toBeVisible();
   await expect(page.getByLabel('到期提醒时间')).toHaveCount(0);
   const noticeSettings = page.locator('.card').filter({ has: toggle });
   await expect(noticeSettings.getByRole('spinbutton')).toHaveValue('80');
@@ -114,7 +114,7 @@ test('the announcement counts down and disappears at its deadline without a quot
   await expect(page.locator('.chip-reset')).toBeVisible();
 });
 
-test('a recovered weekly quota only updates the original Codex progress bar', async ({ page }) => {
+test('notification-only hints and recoveries focus the Codex card without adding rows', async ({ page }) => {
   const now = Date.now();
   const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
   await page.clock.setFixedTime(now);
@@ -124,13 +124,16 @@ test('a recovered weekly quota only updates the original Codex progress bar', as
     provider: 'codex', displayName: 'OpenAI Codex', freshness: 'cached',
     fetchedAt: at(0), status: { state: 'ok' },
     windows: [{ id: 'weekly', label: 'Weekly', durationMins: 10080, usedPercent: 7, remainingPercent: 93, resetsAt: at(167) }],
-    codexResets: { recovery: { id: 'week', detectedAt: at(-1), previousUsedPercent: 85, usedPercent: 2, resetsAt: at(167) } },
+    codexResets: {
+      recovery: { id: 'week', detectedAt: at(-1), previousUsedPercent: 85, usedPercent: 2, resetsAt: at(167) },
+      watch: { id: 'hint', observedAt: at(-0.5), expiresAt: at(4) },
+    },
   }] } }));
-  await page.goto('/menubar.html?lang=zh-CN');
+  await page.goto('/menubar.html?lang=zh-CN&codexReset=plan');
   const card = page.locator('.quota-card').filter({ hasText: 'OpenAI Codex' });
-  await expect(card).toBeVisible();
+  await expect(card).toBeInViewport();
   await expect(card.locator('.reset-info')).toHaveCount(0);
-  await expect(card).not.toContainText(/提前恢复|85% → 2%/);
+  await expect(card).not.toContainText(/提前恢复|85% → 2%|可能会重置|周额度已重置/);
   await expect(card.locator('.chip-pct')).toHaveText('7%');
   if (process.env.TOKENDASH_TEST_RENDER_DIR) {
     await card.screenshot({ path: process.env.TOKENDASH_TEST_RENDER_DIR + '/tray-recovered.png' });

@@ -31,6 +31,13 @@ export type SshDeviceAction =
   | { type: 'add' | 'sync' | 'remove'; host: string }
   | { type: 'toggle'; host: string; enabled: boolean };
 
+export async function fetchSshAliases(): Promise<string[]> {
+  const response = await fetch(`${BASE}/settings/ssh-devices/aliases`);
+  if (!response.ok) return [];
+  const { aliases } = await response.json();
+  return Array.isArray(aliases) ? aliases.filter(alias => typeof alias === 'string') : [];
+}
+
 /** Each mutation returns the full list so the last sync and usage stay consistent. */
 export async function requestSshDevices(action?: SshDeviceAction): Promise<SshDeviceStatus[]> {
   const url = `${BASE}/settings/ssh-devices${action?.type === 'sync' ? '/sync' : ''}`;

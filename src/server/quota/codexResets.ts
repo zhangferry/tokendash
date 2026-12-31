@@ -7,6 +7,9 @@ import type { QuotaSnapshot } from './types.js';
 
 const DAY = 86_400_000;
 const TOLERANCE = 60_000;
+// Feed entries often disappear before rollout reaches the account. Correlate
+// by the start of the new weekly window, even if the app woke up much later.
+const ROLLOUT_GRACE = 60 * 60_000;
 const baseline = z.object({
   key: z.string().regex(/^[a-f0-9]{64}$/),
   at: z.number(),
@@ -14,6 +17,9 @@ const baseline = z.object({
   used: z.number().min(0).max(100),
   recovery: CodexResetRecoverySchema.optional(),
   announcementId: z.string().optional(),
+  scheduledAt: z.number().optional(),
+  watchId: z.string().optional(),
+  watchUntil: z.number().optional(),
   retiredId: z.string().optional(),
   creditCount: z.number().int().nonnegative().optional(),
 });
@@ -46,31 +52,58 @@ export class CodexResetTracker {
     // A clock correction or a counter change alone is insufficient. The previous
     // week must still be live and the new week must have started between reads.
     const sameWeek = prev && Math.abs(end - prev.end) <= TOLERANCE;
-    const announcementId = snapshot.codexResets?.announcement?.id;
-    const creditCount = snapshot.codexResets?.availableCount;
+    const { announcement, watch, availableCount: creditCount } = snapshot.codexResets ?? {};
+    const reference = sameWeek ? at : start;
+    // Older baselines only stored the post ID and the timestamp of the read.
+    const scheduled = prev?.scheduledAt ?? prev?.at;
+    let announcementId = scheduled != null && reference <= scheduled + ROLLOUT_GRACE
+      && prev?.announcementId !== prev?.retiredId ? prev?.announcementId : undefined;
+    let watchId = prev?.watchUntil != null && reference <= prev.watchUntil + ROLLOUT_GRACE ? prev.watchId : undefined;
     let retiredId = prev?.retiredId;
     let recovery = sameWeek ? prev.recovery : undefined;
     if (recovery && at - Date.parse(recovery.detectedAt) >= DAY) recovery = undefined;
-    if (prev && prev.end > at + TOLERANCE && end > prev.end + TOLERANCE
+    // A redeemed credit can move this account's week independently of a global
+    // reset. Keep any outstanding public notices intact in that case.
+    const spentCredit = prev?.creditCount != null && creditCount != null && creditCount < prev.creditCount;
+    if (prev && !spentCredit && prev.end > at + TOLERANCE && end > prev.end + TOLERANCE
         && start >= prev.at - TOLERANCE && at - start < DAY && prev.used - used >= 1) {
       recovery = {
         id: createHash('sha256').update(key + ':' + end).digest('hex'),
         detectedAt: snapshot.fetchedAt, previousUsedPercent: prev.used, usedPercent: used, resetsAt,
+        announcementId, watchId,
       };
-      // The public feed can still have the same pending post cached after an
-      // early reset. A drop in reset credits could instead be a manual redemption.
-      const spentCredit = prev.creditCount != null && creditCount != null && creditCount < prev.creditCount;
-      if (prev.announcementId && !spentCredit) retiredId = prev.announcementId;
+      if (recovery.announcementId) retiredId = recovery.announcementId;
+    }
+
+    // Consume the old association only once. The feed can already contain the
+    // next announcement when this account's reset reaches us.
+    if (!sameWeek && !spentCredit) {
+      announcementId = undefined;
+      watchId = undefined;
+    }
+    const hideAnnouncement = announcement && announcement.id === retiredId;
+    const hideWatch = watch && recovery && (watch.id === recovery.watchId || Date.parse(watch.observedAt) <= start);
+    let scheduledAt = announcementId ? scheduled : undefined;
+    let watchUntil = watchId ? prev?.watchUntil : undefined;
+    if (announcement && !hideAnnouncement) {
+      announcementId = announcement.id;
+      scheduledAt = Date.parse(announcement.scheduledAt);
+    }
+    if (watch && !hideWatch) {
+      watchId = watch.id;
+      watchUntil = Date.parse(watch.expiresAt);
     }
     if (!sameWeek || prev.used !== used || prev.recovery !== recovery
-        || prev.announcementId !== announcementId || prev.creditCount !== creditCount) {
-      this.previous = { key, at, end: sameWeek ? prev.end : end, used, recovery, announcementId, retiredId, creditCount };
+        || prev.announcementId !== announcementId || prev.scheduledAt !== scheduledAt
+        || prev.watchId !== watchId || prev.watchUntil !== watchUntil || prev.creditCount !== creditCount) {
+      this.previous = { key, at, end: sameWeek ? prev.end : end, used, recovery, announcementId, scheduledAt,
+        watchId, watchUntil, retiredId, creditCount };
       if (this.file) this.save(this.file);
     }
-    const hideAnnouncement = announcementId && announcementId === retiredId;
-    if (!recovery && !hideAnnouncement) return snapshot;
+    if (!recovery && !hideAnnouncement && !hideWatch) return snapshot;
     const codexResets = { ...snapshot.codexResets, recovery };
     if (hideAnnouncement) delete codexResets.announcement;
+    if (hideWatch) delete codexResets.watch;
     return { ...snapshot, codexResets };
   }
 

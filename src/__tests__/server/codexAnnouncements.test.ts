@@ -8,6 +8,11 @@ const post = {
   tweet_url: 'https://twitter.com/thsottiaux/status/2136995950824673692',
   text: 'Holiday\n  reset\u202E at 4pm. https://t.co/short',
 };
+const watch = {
+  reset_type: 'full', level: 'elevated', tweet_url: post.tweet_url,
+  observed_at: '2026-12-27T09:20:00+08:00', expires_at: '2026-12-27T01:30:00Z',
+  text: 'Unverified text', episode_hints: [],
+};
 const response = (scheduled: unknown) => Response.json({
   data: { scheduled_reset: scheduled, active_watch: post, forecast: post, latest_reset: post },
 });
@@ -64,8 +69,38 @@ describe('public Codex reset schedule', () => {
     { ...post, reset_type: 'partial' }, { ...post, scheduled_for: '2026-12-28' },
     { ...post, scheduled_for: '2026-12-25T00:00:00Z' },
     { ...post, scheduled_for: '2026-12-28T00:00:00' },
-  ])('ignores ambiguous, expired and non-automatic events even when hints are present (%#)', async event => {
+  ])('ignores ambiguous, expired and non-automatic events without a valid watch (%#)', async event => {
     request.mockResolvedValueOnce(response(event));
+    expect(await getCodexAnnouncement()).toBeUndefined();
+  });
+
+  it.each(['elevated', 'strong'])('sends a notification-only %s watch without inventing a scheduled time', async level => {
+    request.mockResolvedValueOnce(Response.json({ data: { scheduled_reset: level === 'strong' ? null : undefined, active_watch: { ...watch, level } } }));
+    expect(await getCodexAnnouncement()).toEqual({
+      id: '2136995950824673692', observedAt: '2026-12-27T01:20:00.000Z', expiresAt: '2026-12-27T01:30:00.000Z',
+    });
+    vi.setSystemTime(Date.parse(watch.expires_at));
+    expect(await getCodexAnnouncement()).toBeUndefined();
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it('prefers an explicit deadline and never turns an elapsed schedule back into a hint', async () => {
+    request.mockResolvedValueOnce(Response.json({ data: { scheduled_reset: post, active_watch: watch } }));
+    expect(await getCodexAnnouncement()).toHaveProperty('scheduledAt');
+    vi.setSystemTime(now + 900_000);
+    request.mockResolvedValueOnce(Response.json({ data: {
+      scheduled_reset: { ...post, status: 'awaiting_confirmation' },
+      active_watch: { ...watch, expires_at: post.scheduled_for },
+    } }));
+    expect(await getCodexAnnouncement()).toBeUndefined();
+  });
+
+  it.each([
+    { reset_type: 'banked' }, { level: 'weak' }, { tweet_url: 'https://x.com/unknown/status/123' },
+    { observed_at: '2026-12-27T01:25:00Z' }, { expires_at: '2026-12-27T01:24:00Z' },
+    { observed_at: null }, { expires_at: '2026-12-29' },
+  ])('does not notify for a stale, incomplete or unrelated watch (%#)', async fields => {
+    request.mockResolvedValueOnce(Response.json({ data: { active_watch: { ...watch, ...fields }, forecast: watch } }));
     expect(await getCodexAnnouncement()).toBeUndefined();
   });
 

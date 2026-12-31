@@ -113,3 +113,120 @@ test('SSH device link opens localized Settings and failed sync keeps the last to
   await expect(dialog.getByText('123,456 个 Token')).toBeVisible();
   await expect(dialog.getByRole('switch')).toBeChecked();
 });
+
+test('tray manages SSH devices in place and only connects on explicit submission', async ({ page }) => {
+  await mockApiRoutes(page, { agents: ['codex'] });
+  await page.setViewportSize({ width: 380, height: 760 });
+  const saved = { ...device, host: 'Mac-Studio', tokens: 128_600_000 };
+  let devices = [saved];
+  let attempts = 0;
+  const mutations: string[] = [];
+  await page.route('**/api/settings/ssh-devices**', async route => {
+    const req = route.request();
+    if (req.url().endsWith('/aliases')) return route.fulfill({ json: { aliases: ['Mac-Studio', 'dev-box', 'build-linux'] } });
+    if (req.method() !== 'GET') {
+      const { host, enabled } = req.postDataJSON();
+      mutations.push(req.method() + ' ' + host);
+      if (req.method() === 'PUT') devices = devices.map(d => d.host === host ? { ...d, enabled } : d);
+      else if (req.method() === 'DELETE') devices = devices.filter(d => d.host !== host);
+      else if (req.url().endsWith('/sync')) {
+        if (!attempts++) return route.fulfill({ status: 422, json: { error: 'timeout' } });
+        devices = devices.map(d => d.host === host ? { ...d, tokens: 300_000 } : d);
+      } else devices.push({ ...device, host });
+    }
+    return route.fulfill({ json: { devices } });
+  });
+  await page.goto('/menubar.html?lang=zh-CN');
+  await page.getByTitle('打开设置').click();
+  const configure = page.getByRole('button', { name: '配置 SSH 设备' });
+  await configure.click();
+  const dialog = page.getByRole('dialog', { name: 'SSH 设备' });
+  const input = dialog.getByRole('combobox', { name: 'SSH 主机' });
+  await input.click();
+  await expect(dialog.getByRole('option')).toHaveCount(2);
+  const dir = process.env.TOKENDASH_TEST_RENDER_DIR;
+  if (dir) await page.screenshot({ path: dir + '/ssh-tray-picker.png' });
+  await input.press('Escape');
+  await expect(dialog.getByRole('listbox')).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: '从 SSH 配置中选择主机' }).click();
+  await expect(dialog.getByRole('option')).toHaveCount(2);
+  await input.fill('dev');
+  await input.press('ArrowDown');
+  await input.press('Enter');
+  await expect(input).toHaveValue('dev-box');
+  await expect(dialog.getByRole('listbox')).toHaveCount(0);
+  expect(mutations).toEqual([]);
+  const refreshed = page.waitForRequest(req => req.url().includes('/api/daily?') && req.url().includes('refresh=1'));
+  await dialog.getByRole('button', { name: '连接并添加' }).click();
+  await refreshed;
+  await expect(input).toHaveValue('');
+  const row = dialog.getByRole('listitem').filter({ hasText: 'dev-box' });
+  await expect(row).toContainText('123.5K');
+  if (dir) await page.screenshot({ path: dir + '/ssh-tray.png' });
+  const toggle = row.getByRole('switch');
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(row.getByRole('button', { name: '立即同步' })).toBeDisabled();
+  await toggle.click();
+  await row.getByRole('button', { name: '立即同步' }).click();
+  await expect(row.getByRole('alert')).toContainText('设备响应超时');
+  await expect(row).toContainText('123.5K');
+  if (dir) await page.screenshot({ path: dir + '/ssh-tray-error.png' });
+  await row.getByRole('button', { name: '重试' }).click();
+  await expect(row).toContainText('300.0K');
+  await expect(row.getByRole('alert')).toHaveCount(0);
+  await row.getByRole('button', { name: '移除' }).click();
+  await row.getByRole('button', { name: '取消' }).click();
+  await row.getByRole('button', { name: '移除' }).click();
+  await row.getByRole('button', { name: '确认移除' }).click();
+  await expect(row).toHaveCount(0);
+  expect(mutations).toEqual(['POST dev-box', 'PUT dev-box', 'PUT dev-box', 'POST dev-box', 'POST dev-box', 'DELETE dev-box']);
+  await input.click();
+  await dialog.getByRole('option', { name: 'build-linux' }).click();
+  await expect(input).toHaveValue('build-linux');
+  await dialog.getByRole('button', { name: '完成' }).click();
+  await expect(configure).toBeVisible();
+  expect(page.context().pages()).toHaveLength(1);
+  await expect(page).toHaveURL(/menubar\.html\?lang=zh-CN$/);
+});
+
+test('tray supports manual SSH addresses without config, retries and handles long device lists', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 380, height: 660 });
+  await mockApiRoutes(page);
+  let loads = 0;
+  let adds = 0;
+  await page.route('**/api/settings/ssh-devices**', route => {
+    const req = route.request();
+    if (req.url().endsWith('/aliases')) return route.abort();
+    if (req.method() === 'GET') return loads++ === 0 ? route.abort() : route.fulfill({ json: { devices: [] } });
+    expect(req.postDataJSON()).toEqual({ host: 'me@workstation' });
+    if (!adds++) return route.fulfill({ status: 422, json: { error: 'auth' } });
+    return route.fulfill({ json: { devices: Array.from({ length: 8 }, (_, i) =>
+      ({ ...device, host: i === 0 ? 'me@workstation' : 'dev-' + 'x'.repeat(65) + i })) } });
+  });
+  await page.goto('/menubar.html?lang=en');
+  await page.getByTitle('Open settings').click();
+  await page.getByRole('button', { name: 'Configure SSH devices' }).click();
+  const dialog = page.getByRole('dialog', { name: 'SSH devices' });
+  await dialog.getByRole('button', { name: 'Retry' }).click();
+  await expect(dialog.getByText('Only local usage is included so far.')).toBeVisible();
+  const input = dialog.getByRole('combobox');
+  await input.fill(' me@workstation ');
+  await dialog.getByRole('button', { name: 'Connect and add' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('SSH authentication');
+  await expect(input).toHaveValue(' me@workstation ');
+  if (process.env.TOKENDASH_TEST_RENDER_DIR) {
+    await page.screenshot({ path: process.env.TOKENDASH_TEST_RENDER_DIR + '/ssh-tray-en.png' });
+  }
+  await dialog.getByRole('button', { name: 'Retry' }).click();
+  await expect(dialog.getByRole('listitem')).toHaveCount(8);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  const last = dialog.getByRole('listitem').last();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last.getByRole('switch')).toBeInViewport();
+  expect(await last.evaluate(row => row.scrollWidth <= row.clientWidth)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});

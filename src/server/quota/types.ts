@@ -16,16 +16,27 @@ export interface CodexResetAnnouncement {
   sourceUrl: string;
 }
 
+/** A hint's expiry bounds notification delivery. It is never a reset time. */
+export interface CodexResetWatch {
+  id: string;
+  observedAt: string;
+  expiresAt: string;
+}
+
 export interface CodexResetRecovery {
   id: string;
   detectedAt: string;
   previousUsedPercent: number;
   usedPercent: number;
   resetsAt: string;
+  /** Desktop clients can check which of these notices were actually delivered. */
+  announcementId?: string;
+  watchId?: string;
 }
 
 export interface CodexResets {
   announcement?: CodexResetAnnouncement;
+  watch?: CodexResetWatch;
   recovery?: CodexResetRecovery;
   /** The service may return a count without listing every available credit. */
   availableCount?: number;

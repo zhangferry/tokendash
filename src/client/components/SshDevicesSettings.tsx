@@ -1,61 +1,16 @@
-import { useEffect, useState } from 'react';
-import type { SshDeviceStatus } from '../../shared/types.js';
-import { requestSshDevices, type SshDeviceAction } from '../api/client.js';
-import { en, type TranslationKey } from '../i18n/en.js';
 import { useI18n } from '../i18n/I18nProvider.js';
 import { formatDateTime } from '../utils/formatters.js';
-
-// Only show localized, known errors. Never display SSH output from the server.
-function errorKey(code: string): TranslationKey {
-  const key = `ssh.error.${code}` as TranslationKey;
-  return Object.hasOwn(en, key) ? key : 'ssh.error.unavailable';
-}
+import { sshErrorKey, useSshDevices } from '../hooks/useSshDevices.js';
 
 export function SshDevicesSettings({ onSaved }: { onSaved: () => void }) {
   const { t, locale } = useI18n();
-  const [devices, setDevices] = useState<SshDeviceStatus[] | null>(null);
-  const [host, setHost] = useState('');
-  const [pending, setPending] = useState<SshDeviceAction | null>(null);
-  const [error, setError] = useState<{ code: string; host?: string } | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
-  const [reload, setReload] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    setError(null);
-    requestSshDevices()
-      .then(list => { if (!cancelled) setDevices(list); })
-      .catch(() => { if (!cancelled) setError({ code: 'load' }); });
-    return () => { cancelled = true; };
-  }, [reload]);
-
-  async function apply(action: SshDeviceAction) {
-    if (pending) return;
-    setPending(action);
-    setError(null);
-    setConfirmRemove(null);
-    try {
-      setDevices(await requestSshDevices(action));
-      if (action.type === 'add') setHost('');
-      onSaved();
-    } catch (failure) {
-      const code = failure instanceof Error ? failure.message : 'unavailable';
-      if (action.type === 'sync') {
-        // Keep showing the last successful total when the device is offline.
-        setDevices(list => list?.map(device => device.host === action.host ? { ...device, error: code } : device) ?? null);
-      } else {
-        setError({ code, host: action.type === 'add' ? undefined : action.host });
-      }
-    } finally {
-      setPending(null);
-    }
-  }
+  const { devices, host, pending, error, confirmRemove, setConfirmRemove, editHost, apply, retryLoad } = useSshDevices(onSaved);
 
   if (!devices) {
     return error ? (
       <div className="flex items-center justify-between gap-3 text-[13px]" role="alert">
-        {t(errorKey(error.code))}
-        <button type="button" onClick={() => setReload(value => value + 1)} className="font-semibold text-indigo-600">{t('common.retry')}</button>
+        {t(sshErrorKey(error.code))}
+        <button type="button" onClick={retryLoad} className="font-semibold text-indigo-600">{t('common.retry')}</button>
       </div>
     ) : <p role="status" className="py-10 text-center text-[13px] text-stone-500">{t('common.loading')}</p>;
   }
@@ -72,7 +27,7 @@ export function SshDevicesSettings({ onSaved }: { onSaved: () => void }) {
           <input
             id="ssh-host"
             value={host}
-            onChange={event => { setHost(event.target.value); setError(null); }}
+            onChange={event => editHost(event.target.value)}
             disabled={pending !== null}
             autoComplete="off"
             autoCapitalize="none"
@@ -86,7 +41,7 @@ export function SshDevicesSettings({ onSaved }: { onSaved: () => void }) {
           </button>
         </div>
         <p id="ssh-requirements" className="mt-2 text-[12px] leading-relaxed text-stone-500">{t('ssh.requirements')}</p>
-        {error && !error.host && <p role="alert" className="mt-2 text-[12px] font-medium text-red-700">{t(errorKey(error.code))}</p>}
+        {error && !error.host && <p role="alert" className="mt-2 text-[12px] font-medium text-red-700">{t(sshErrorKey(error.code))}</p>}
       </form>
       <section className="border-t border-stone-100 pt-4">
         <h3 className="font-semibold text-stone-800">{t('ssh.list', { count: devices.length })}</h3>
@@ -122,10 +77,10 @@ export function SshDevicesSettings({ onSaved }: { onSaved: () => void }) {
                   </div>
                   {device.error && (
                     <p role="alert" className="text-[12px] text-amber-800">
-                      {t(errorKey(device.error))} {device.lastSync && t('ssh.cached')}
+                      {t(sshErrorKey(device.error))} {device.lastSync && t('ssh.cached')}
                     </p>
                   )}
-                  {error?.host === device.host && <p role="alert" className="text-[12px] text-red-700">{t(errorKey(error.code))}</p>}
+                  {error?.host === device.host && <p role="alert" className="text-[12px] text-red-700">{t(sshErrorKey(error.code))}</p>}
                   <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[12px] text-stone-500">
                     <span>{removing ? t('ssh.confirm') : device.lastSync ? t('ssh.synced', { time: formatDateTime(device.lastSync, locale) }) : t('ssh.never')}</span>
                     <div className="flex items-center gap-4 font-semibold">

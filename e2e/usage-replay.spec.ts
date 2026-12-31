@@ -23,7 +23,8 @@ test('a trend bar opens that date and the chosen hour links to the right local t
     } });
   });
   await page.goto('/?lang=en');
-  const firstBar = page.locator('.recharts-bar-rectangle path').first();
+  // Project distribution can render first. Only trend bars open replay.
+  const firstBar = page.locator('.recharts-bar-rectangle path[cursor="pointer"]').first();
   await expect(firstBar).toBeVisible();
   expect(requests).toHaveLength(0);
   await firstBar.click();

@@ -69,6 +69,18 @@ actor APIClient: APIClientProtocol {
         try await fetch("/settings")
     }
 
+    func sshAliases() async throws -> [String] {
+        struct Response: Decodable { let aliases: [String] }
+        let response: Response = try await fetch("/settings/ssh-devices/aliases", timeout: 5)
+        return response.aliases
+    }
+
+    func sshDevices(_ action: SSHDeviceAction) async throws -> [SSHDevice] {
+        let request = try action.request(baseURL: baseURL)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        return try SSHDevice.decode(data, status: (response as? HTTPURLResponse)?.statusCode)
+    }
+
     func updateCodexDataPaths(_ paths: [String]) async throws -> AppSettingsResponse {
         guard let url = URL(string: baseURL + "/settings/codex-data-paths") else {
             throw APIClientError.invalidURL

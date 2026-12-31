@@ -1,31 +1,48 @@
 import { z } from 'zod';
-import type { CodexResetAnnouncement } from './types.js';
+import type { CodexResetAnnouncement, CodexResetWatch } from './types.js';
+
+type ResetNews = CodexResetAnnouncement | CodexResetWatch;
 
 const STATUS_URL = 'https://gpt-resets.com/api/v1/status';
 const REFRESH_MS = 15 * 60_000;
 const MAX_BYTES = 64 * 1024;
 
-// Only an explicit, scheduled full reset is actionable. A prediction, hint,
-// banked credit or unconfirmed past deadline must not change the plan.
+// A monitored post without a time can trigger a notification. The statistical
+// forecast, banked credits and unconfirmed past deadlines are not announcements.
+const instant = z.iso.datetime({ offset: true });
 const feed = z.object({
   data: z.object({
-    scheduled_reset: z.object({
-      reset_type: z.literal('full'),
-      status: z.literal('pending'),
-      scheduled_for: z.iso.datetime({ offset: true }),
-      tweet_url: z.string(),
-    }),
+    scheduled_reset: z.unknown().optional(),
+    active_watch: z.unknown().optional(),
   }),
+});
+const fullReset = z.object({ reset_type: z.literal('full'), tweet_url: z.string() });
+const schedule = fullReset.extend({ status: z.literal('pending'), scheduled_for: instant });
+const watch = fullReset.extend({
+  level: z.enum(['elevated', 'strong']),
+  observed_at: instant,
+  expires_at: instant,
 });
 const sourcePost = /^https:\/\/(?:www\.)?(?:x|twitter)\.com\/(thsottiaux|OpenAI|OpenAIDevs|sama)\/status\/([1-9]\d{0,19})\/?$/i;
 
-function parseFeed(value: unknown): CodexResetAnnouncement | undefined {
+function parseFeed(value: unknown): ResetNews | undefined {
   const result = feed.safeParse(value);
   if (!result.success) return;
-  const event = result.data.data.scheduled_reset;
+  const { scheduled_reset, active_watch } = result.data.data;
+  const parsed = scheduled_reset != null ? schedule.safeParse(scheduled_reset) : watch.safeParse(active_watch);
+  if (!parsed.success) return;
+  const event = parsed.data;
   const post = sourcePost.exec(event.tweet_url);
   if (!post) return;
   const [, author, id] = post;
+  if ('observed_at' in event) {
+    if (Date.parse(event.observed_at) > Date.now()) return;
+    return {
+      id,
+      observedAt: new Date(event.observed_at).toISOString(),
+      expiresAt: new Date(event.expires_at).toISOString(),
+    };
+  }
   return {
     id,
     scheduledAt: new Date(event.scheduled_for).toISOString(),
@@ -33,7 +50,7 @@ function parseFeed(value: unknown): CodexResetAnnouncement | undefined {
   };
 }
 
-async function download(): Promise<CodexResetAnnouncement | undefined> {
+async function download(): Promise<ResetNews | undefined> {
   // No account, usage data, token, or client-specific URL parameters.
   const response = await fetch(STATUS_URL, {
     credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(2_500),
@@ -59,9 +76,9 @@ async function download(): Promise<CodexResetAnnouncement | undefined> {
   return parseFeed(JSON.parse(Buffer.concat(chunks).toString('utf8')));
 }
 
-let cache: { expiresAt: number; read: Promise<CodexResetAnnouncement | undefined> } | undefined;
+let cache: { expiresAt: number; read: Promise<ResetNews | undefined> } | undefined;
 
-export async function getCodexAnnouncement(): Promise<CodexResetAnnouncement | undefined> {
+export async function getCodexAnnouncement(): Promise<ResetNews | undefined> {
   if (process.env.TOKENDASH_DISABLE_RESET_FEED === '1') return;
   const now = Date.now();
   if (!cache || now >= cache.expiresAt) {
@@ -69,5 +86,7 @@ export async function getCodexAnnouncement(): Promise<CodexResetAnnouncement | u
     cache = { expiresAt: now + REFRESH_MS, read: download().catch(() => undefined) };
   }
   const item = await cache.read;
-  return item && Date.parse(item.scheduledAt) > Date.now() ? item : undefined;
+  if (!item) return;
+  const until = 'scheduledAt' in item ? item.scheduledAt : item.expiresAt;
+  return Date.parse(until) > Date.now() ? item : undefined;
 }

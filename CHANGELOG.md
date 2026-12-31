@@ -1,5 +1,9 @@
 # Changelog
 
+### v1.16.1
+- **SSH devices in the menu bar and tray** — choose a host from `~/.ssh/config` or enter an address, then add, pause, sync or remove devices without opening the dashboard. On macOS, the list expands as devices load and scrolls when needed.
+- **Codex reset notifications** — get a heads-up when a possible extra reset has no confirmed time, or a notification when TokenDash detects an early weekly reset you missed. Both use the existing Codex reset alerts switch. Countdowns appear only for confirmed times.
+
 ### v1.16.0
 - **Codex extra resets** — see a countdown in Coding Plans when an extra reset is announced. Open the countdown to read the original post or follow the GPT Resets link to the source. Once the reset takes effect, the usage bar reflects the updated allowance.
 - **Reset credit reminders** — TokenDash shows the nearest known expiry and sends a desktop notification on the first refresh within 24 hours of expiry. Once that credit is used or expires, the next eligible deadline appears.

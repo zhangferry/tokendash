@@ -331,6 +331,11 @@ export const en = {
   'agents.sourcesAndProjects': 'Sources and projects',
 
   'ssh.devices': 'SSH devices',
+  'ssh.aliases': 'Choose a host from SSH config',
+  'ssh.done': 'Done',
+  'ssh.trayHint': 'Sync usage from other devices over SSH',
+  'ssh.trayRequirements': 'Use a ~/.ssh/config alias or user@host. Requires login without prompts and Python 3 on the remote device.',
+  'ssh.trayPrivacy': 'Enabled devices sync every 5 minutes. Conversations stay on the remote device.',
   'ssh.byDevice': 'By device',
   'ssh.local': 'This device',
   'ssh.sessionsLocal': 'Session details are available for local usage only.',
@@ -467,7 +472,7 @@ export const en = {
 
   'popover.notify.quotaLow': '{provider} quota low',
   'popover.reset.setting': 'Codex reset alerts',
-  'popover.reset.settingsHint': 'Get notified when an extra reset is announced and 24 hours before a reset credit expires.',
+  'popover.reset.settingsHint': 'Get updates about extra resets, including missed resets, and a reminder 24 hours before a reset credit expires.',
   'popover.reset.announce': 'Extra reset in {time}',
   'popover.reset.post': 'Original post',
   'popover.reset.expires': 'Reset credit expires {time}',

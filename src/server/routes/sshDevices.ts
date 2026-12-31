@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from 'express';
 import { sshHost } from '../appSettings.js';
+import { listSshAliases } from '../sshAliases.js';
 import { listSshDevices, SshError, updateSshDevice, type SshAction } from '../sshSync.js';
 
 const loopback = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
@@ -21,6 +22,7 @@ export function sshDeviceRoutes(): Router {
     next();
   });
   router.get('/', (_req, res) => { res.json({ devices: listSshDevices() }); });
+  router.get('/aliases', async (_req, res) => { res.json({ aliases: await listSshAliases() }); });
   const mutate = (action: SshAction): RequestHandler => async (req, res) => {
     const host = sshHost.safeParse(req.body?.host);
     if (!req.is('application/json') || !host.success) {

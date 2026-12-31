@@ -1,0 +1,84 @@
+.ssh-sheet {
+  --muted: color-mix(in srgb, var(--fg) 65%, transparent);
+  color: var(--fg);
+  background: var(--bg);
+  font-size: 12px;
+  max-height: calc(100dvh - 28px);
+  width: min(356px, 100% - 24px);
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid var(--divider);
+  border-radius: 13px;
+  box-shadow: 0 12px 36px #0003;
+}
+.ssh-sheet[open] { display: flex; flex-direction: column; }
+.ssh-sheet::backdrop { background: #0003; }
+.ssh-sheet .settings-header { padding: 14px 16px; }
+.ssh-sheet .text-btn { color: color-mix(in srgb, var(--accent) 64%, var(--fg)); }
+.ssh-sheet .settings-header button { font-weight: 650; font-size: 12px; }
+.ssh-sheet .sheet-body { padding-top: 15px; gap: 15px; }
+.ssh-sheet button:disabled { opacity: .5; cursor: default; text-decoration: none; }
+.ssh-sheet p, .ssh-sheet ul, .ssh-sheet h3 { margin: 0; padding: 0; }
+.ssh-sheet ul { list-style: none; }
+.ssh-sheet h3, .ssh-sheet form label { display: block; margin-bottom: 7px; font-weight: 600; font-size: 12px; }
+.ssh-sheet p, .ssh-meta, .ssh-list label { color: var(--muted); line-height: 1.5; font-size: 11px; }
+.ssh-sheet form p, .ssh-list p { margin-top: 6px; }
+.ssh-sheet [role="alert"], .ssh-actions .confirm { color: color-mix(in srgb, var(--danger) 70%, var(--fg)); }
+.ssh-sheet .row { gap: 8px; }
+.ssh-add {
+  font: inherit;
+  font-weight: 600;
+  background: var(--accent);
+  color: #fff;
+  border: 0;
+  border-radius: 7px;
+  padding: 0 10px;
+  height: 31px;
+  cursor: pointer;
+}
+.ssh-sheet .ssh-add:disabled { color: var(--muted); background: var(--overlay-strong); opacity: 1; }
+.ssh-host { flex: 1; min-width: 0; position: relative; }
+.ssh-host input[type="text"] {
+  font-family: "Geist Mono", monospace;
+  padding: 6px 25px 6px 9px;
+  height: 31px;
+  border: 1px solid color-mix(in srgb, var(--fg) 17%, transparent);
+  background: color-mix(in srgb, var(--bg) 78%, white);
+  user-select: text;
+}
+.ssh-host input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.ssh-picker {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 26px;
+  border: none;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+.ssh-host [role="listbox"] {
+  position: absolute;
+  top: calc(100% + 4px);
+  width: 100%;
+  max-height: 135px;
+  box-sizing: border-box;
+  z-index: 1;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: 0 4px 16px #0002;
+}
+.ssh-host [role="option"] { padding: 6px; cursor: pointer; border-radius: 4px; font: 11px "Geist Mono", monospace; overflow-wrap: anywhere; }
+.ssh-host [role="option"]:hover, .ssh-host [aria-selected="true"] { background: var(--overlay-strong); }
+.ssh-list, .ssh-sheet .ssh-empty { background: var(--overlay); border-radius: 9px; }
+.ssh-sheet .ssh-empty { padding: 18px; text-align: center; }
+.ssh-list li { padding: 10px 12px 8px; }
+.ssh-list li + li { border-top: 1px solid color-mix(in srgb, var(--fg) 10%, transparent); }
+.ssh-list strong { display: flex; gap: 7px; overflow-wrap: anywhere; font: 600 12px "Geist Mono", monospace; user-select: text; }
+.ssh-list strong svg { color: var(--accent); flex-shrink: 0; }
+.ssh-list label { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.ssh-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.ssh-actions { display: flex; gap: 15px; justify-content: flex-end; margin-top: 5px; }
+.ssh-actions button:last-child:not(.confirm) { color: var(--muted); }

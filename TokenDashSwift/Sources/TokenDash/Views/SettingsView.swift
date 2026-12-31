@@ -5,8 +5,11 @@ struct SettingsView: View {
     @Environment(AppState.self) private var state
     @Bindable var settings = SettingsStore.shared
     @Bindable var updater = UpdaterController.shared
-    @State private var showCredentialSheet = false
-    @State private var showCodexDataSourcesSheet = false
+    private enum Sheet: Identifiable {
+        case credentials, codexPaths, sshDevices
+        var id: Self { self }
+    }
+    @State private var sheet: Sheet?
     @State private var notificationsDenied = false
 
     var body: some View {
@@ -28,11 +31,12 @@ struct SettingsView: View {
         }
         .frame(width: 380)
         .background(Color.popoverBackground)
-        .sheet(isPresented: $showCredentialSheet) {
-            CredentialSheet()
-        }
-        .sheet(isPresented: $showCodexDataSourcesSheet) {
-            CodexDataSourcesSheet()
+        .sheet(item: $sheet) { destination in
+            switch destination {
+            case .credentials: CredentialSheet()
+            case .codexPaths: CodexDataSourcesSheet()
+            case .sshDevices: SSHDevicesSheet(language: L10n.language)
+            }
         }
         .task {
             syncLaunchAtLoginStatus()
@@ -105,15 +109,12 @@ struct SettingsView: View {
             SettingsSectionHeader(title: L10n.t(.dataSources))
             SettingsCard {
                 SettingsRow(icon: "folder.badge.gearshape", title: L10n.t(.codexDataPaths)) {
-                    settingsButton(.configure) { showCodexDataSourcesSheet = true }
+                    settingsButton(.configure) { sheet = .codexPaths }
                 }
                 SettingsRow(icon: "network", title: L10n.t(.sshDevices), showDivider: false) {
-                    settingsButton(.configure) {
-                        guard let url = dashboardURL(port: state.daemonPort, fragment: "ssh-devices") else { return }
-                        NSWorkspace.shared.open(url)
-                    }
-                    .disabled(!state.isDaemonReady)
-                    .help(state.isDaemonReady ? L10n.t(.openWebDashboard) : L10n.t(.startingService))
+                    settingsButton(.configure) { sheet = .sshDevices }
+                        .disabled(!state.isDaemonReady)
+                        .help(state.isDaemonReady ? L10n.t(.sshDevices) : L10n.t(.startingService))
                 }
             }
         }
@@ -126,7 +127,7 @@ struct SettingsView: View {
             SettingsSectionHeader(title: L10n.t(.codingPlans))
             SettingsCard {
                 SettingsRow(icon: "key.fill", title: codingPlansTitle, showDivider: false) {
-                    settingsButton(.manage) { showCredentialSheet = true }
+                    settingsButton(.manage) { sheet = .credentials }
                 }
             }
         }
@@ -158,8 +159,8 @@ struct SettingsView: View {
                     alertToggle($settings.codexResetAlertsEnabled, title: resets, requiresPermission: false)
                 }
             }
-            Text(zh ? "额外重置有预告时提醒，重置券到期前 24 小时提醒。"
-                    : "Get notified when an extra reset is announced and 24 hours before a reset credit expires.")
+            Text(zh ? "有额外重置消息时提醒，错过预告时在重置后补发。重置券到期前 24 小时提醒。"
+                    : "Get updates about extra resets, including missed resets, and a reminder 24 hours before a reset credit expires.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

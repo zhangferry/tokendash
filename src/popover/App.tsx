@@ -105,7 +105,7 @@ export function App() {
     onHostEvent('popover-visibility', (payload) => setVisible(payload === true));
     onHostEvent('popover-refresh', () => data.refreshNow());
     onHostEvent('codex-reset', kind => {
-      if (kind !== 'announcement' && kind !== 'credits') return;
+      if (kind !== 'announcement' && kind !== 'credits' && kind !== 'plan') return;
       setShowSettings(false);
       setResetTarget({ kind });
     });
@@ -189,6 +189,7 @@ export function App() {
           version={version}
           onPatch={patchSettings}
           onLanguageChange={changeLanguage}
+          onSshSaved={data.refreshNow}
           onClose={() => setShowSettings(false)}
         />
       ) : data.loading || !ready ? (

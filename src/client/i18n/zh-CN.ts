@@ -320,6 +320,11 @@ export const zhCN: Record<TranslationKey, string> = {
   'agents.sourcesAndProjects': '来源与项目',
 
   'ssh.devices': 'SSH 设备',
+  'ssh.aliases': '从 SSH 配置中选择主机',
+  'ssh.done': '完成',
+  'ssh.trayHint': '通过 SSH 同步其他设备的用量',
+  'ssh.trayRequirements': '支持 ~/.ssh/config 中的别名。需免交互登录，远程设备需安装 Python 3。',
+  'ssh.trayPrivacy': '启用后每 5 分钟同步一次用量，对话内容保留在远程设备上。',
   'ssh.byDevice': '设备用量',
   'ssh.local': '本机',
   'ssh.sessionsLocal': '会话详情仅展示本机记录。',
@@ -455,7 +460,7 @@ export const zhCN: Record<TranslationKey, string> = {
 
   'popover.notify.quotaLow': '{provider} 额度不足',
   'popover.reset.setting': 'Codex 重置提醒',
-  'popover.reset.settingsHint': '额外重置有预告时提醒，重置券到期前 24 小时提醒。',
+  'popover.reset.settingsHint': '有额外重置消息时提醒，错过预告时在重置后补发。重置券到期前 24 小时提醒。',
   'popover.reset.announce': '预计 {time} 后额外重置',
   'popover.reset.post': '查看原帖',
   'popover.reset.expires': '重置券{time} 到期',

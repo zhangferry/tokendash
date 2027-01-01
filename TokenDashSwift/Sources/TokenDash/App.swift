@@ -49,19 +49,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Hide from Dock — menu bar only
         NSApp.setActivationPolicy(.accessory)
         installMainMenu()
-
-        // ── Status Item ──
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        let initialBadge = BadgeUpdater.renderBadgeImage(title: "0K")
-        state.badgeImage = initialBadge
-        lastBadgeImage = initialBadge
-        statusItem.button?.image = initialBadge
-        statusItem.button?.imagePosition = .imageOnly
-        statusItem.button?.title = ""
-        statusItem.button?.toolTip = L10n.t(.loadingUsageTooltip)
-        statusItem.button?.target = self
-        statusItem.button?.action = #selector(togglePopover)
-        statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        installStatusItem()
 
         // ── Popover Window (arrowless, native shadow) ──
         state.isLaunchAtLoginEnabled = SMAppService.mainApp.status == .enabled
@@ -342,17 +330,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var lastBadgeImage: NSImage?
 
-    private func syncBadgeFromState() {
-        let newImage = state.badgeImage
-        if newImage !== lastBadgeImage {
-            lastBadgeImage = newImage
-            if let image = newImage {
-                statusItem.button?.image = image
-                statusItem.button?.imagePosition = .imageOnly
-                statusItem.button?.title = ""
-            }
-        }
-        statusItem.button?.toolTip = state.tooltipText
+    @MainActor func installStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.button?.title = ""
+        statusItem.button?.imagePosition = .imageOnly
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(togglePopover)
+        statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        state.badgeImage = BadgeUpdater.renderBadgeImage(title: "0K")
+        syncBadgeFromState()
+    }
+
+    @MainActor func syncBadgeFromState() {
+        guard let image = state.badgeImage, image !== lastBadgeImage,
+              let button = statusItem.button else { return }
+        lastBadgeImage = image
+        button.image = image
+        // Keep usage readable by VoiceOver without showing a tooltip beside the pointer.
+        button.setAccessibilityLabel(state.badgeAccessibilityLabel)
     }
 }
 

@@ -1,5 +1,8 @@
 # Changelog
 
+### v1.16.2
+- **macOS menu bar** — removed the usage tooltip that could linger beside the pointer after it left the menu bar. The token count stays visible, and VoiceOver can still read the usage summary. Click the count to see details.
+
 ### v1.16.1
 - **SSH devices in the menu bar and tray** — choose a host from `~/.ssh/config` or enter an address, then add, pause, sync or remove devices without opening the dashboard. On macOS, the list expands as devices load and scrolls when needed.
 - **Codex reset notifications** — get a heads-up when a possible extra reset has no confirmed time, or a notification when TokenDash detects an early weekly reset you missed. Both use the existing Codex reset alerts switch. Countdowns appear only for confirmed times.

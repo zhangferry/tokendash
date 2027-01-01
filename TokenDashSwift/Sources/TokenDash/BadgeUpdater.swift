@@ -345,7 +345,7 @@ import AppKit
             let tokenStr = formatTokens(totalTokens)
             self.state.badgeImage = Self.renderBadgeImage(title: tokenStr)
             let costLabel = costAvailable ? formatCost(totalCost) : L10n.t(.partialEstimateShort)
-            self.state.tooltipText = L10n.t(.tooltipToday, tokenStr, costLabel)
+            self.state.badgeAccessibilityLabel = L10n.t(.badgeToday, tokenStr, costLabel)
                 + (status.warning.map { " | \($0)" } ?? "")
             self.state.errorMessage = status.warning
         } catch {
@@ -470,7 +470,7 @@ import AppKit
             // popover isn't blocked on upstream quota calls (which can take 1-2s).
             self.state.badgeImage = badgeImage
             let costLabel = costAvailable ? formatCost(totalCost) : L10n.t(.partialEstimateShort)
-            self.state.tooltipText = L10n.t(.tooltipTodayCache, tokenStr, costLabel, formatPercent(cacheRate))
+            self.state.badgeAccessibilityLabel = L10n.t(.badgeTodayCache, tokenStr, costLabel, formatPercent(cacheRate))
                 + (status.warning.map { " | \($0)" } ?? "")
             self.state.todaySummary = summary
             self.state.usageUpdatedAt = snapshotTime

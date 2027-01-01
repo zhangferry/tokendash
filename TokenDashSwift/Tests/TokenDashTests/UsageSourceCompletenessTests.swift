@@ -22,7 +22,7 @@ final class UsageSourceCompletenessTests: XCTestCase {
         XCTAssertEqual(state.todaySummary?.cacheRate ?? -1, 60, accuracy: 0.0001)
         XCTAssertEqual(state.todaySummary?.costAvailable, false)
         XCTAssertTrue(state.errorMessage?.contains("deepseek") == true)
-        XCTAssertTrue(state.tooltipText.contains(L10n.t(.partialEstimateShort)))
+        XCTAssertTrue(state.badgeAccessibilityLabel.contains(L10n.t(.partialEstimateShort)))
         XCTAssertEqual(state.models.first?.tokens, 1200, "Model totals must include cache writes")
         XCTAssertEqual(state.models.first?.costAvailable, false)
         XCTAssertEqual(state.trend.last?.costAvailable, false)
@@ -32,17 +32,17 @@ final class UsageSourceCompletenessTests: XCTestCase {
         let state = AppState()
         state.todaySummary = TodaySummary(tokens: 42, cost: 2, inputTokens: 20,
                                          outputTokens: 22, cacheReadTokens: 0, cacheRate: 0)
-        state.tooltipText = "previous badge"
+        state.badgeAccessibilityLabel = "previous badge"
         let api = PartialUsageAPI(agents: ["deepseek"], failing: ["deepseek"])
         let updater = BadgeUpdater(state: state, client: api)
 
         await updater.performFullUpdate(forceRefresh: true, forceQuota: true)
         XCTAssertEqual(state.todaySummary?.tokens, 42)
-        XCTAssertEqual(state.tooltipText, "previous badge")
+        XCTAssertEqual(state.badgeAccessibilityLabel, "previous badge")
         XCTAssertNotNil(state.errorMessage)
 
         await updater.performBadgeUpdate()
-        XCTAssertEqual(state.tooltipText, "previous badge")
+        XCTAssertEqual(state.badgeAccessibilityLabel, "previous badge")
         XCTAssertEqual(state.todaySummary?.tokens, 42)
         XCTAssertNotNil(state.errorMessage)
     }
@@ -58,7 +58,7 @@ final class UsageSourceCompletenessTests: XCTestCase {
         XCTAssertEqual(state.models.first?.costAvailable, false)
         XCTAssertEqual(state.trend.last?.costAvailable, false)
         XCTAssertNil(state.errorMessage, "Unknown pricing does not mean the usage source failed")
-        XCTAssertTrue(state.tooltipText.contains(L10n.t(.partialEstimateShort)))
+        XCTAssertTrue(state.badgeAccessibilityLabel.contains(L10n.t(.partialEstimateShort)))
     }
 
     func testCoverageNotesDoNotMarkReadableSourceUnavailable() async {
@@ -69,7 +69,7 @@ final class UsageSourceCompletenessTests: XCTestCase {
 
         XCTAssertEqual(state.todaySummary?.tokens, 2400)
         XCTAssertNil(state.errorMessage, "A legacy-format history gap is not a read failure")
-        XCTAssertFalse(state.tooltipText.contains("unavailable"))
+        XCTAssertFalse(state.badgeAccessibilityLabel.contains("unavailable"))
     }
 
     func testNoInstalledSourcesIsNotAllFailed() async {

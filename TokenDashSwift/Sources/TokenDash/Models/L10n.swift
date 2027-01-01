@@ -86,8 +86,8 @@ enum L10n {
         // Chart / usage
         case noUsageYet, noUsageYetSentence, startSessionHint, tokensCount, input, output, cachedTokens,
              ago30m, now, noModelUsageToday, model, type
-        // Menu bar tooltip / fetch status
-        case loadingUsageTooltip, tooltipToday, tooltipTodayCache, partialEstimateShort, partialUsage,
+        // Menu bar accessibility / fetch status
+        case badgeLoading, badgeToday, badgeTodayCache, partialEstimateShort, partialUsage,
              unableToFetchUsage
         // Notifications
         case quotaNotificationTitle, quotaNotificationBody
@@ -207,9 +207,9 @@ enum L10n {
         .startSessionHint: "Start a session to see your hourly breakdown.", .tokensCount: "%@ tokens",
         .input: "Input", .output: "Output", .cachedTokens: "Cached", .ago30m: "30m ago", .now: "now",
         .noModelUsageToday: "No model usage today.", .model: "Model", .type: "Type",
-        // Menu bar tooltip / fetch status
-        .loadingUsageTooltip: "TokenDash - loading usage data",
-        .tooltipToday: "TokenDash - %@ tokens today (%@)", .tooltipTodayCache: "TokenDash - %@ tokens today (%@) | cache: %@",
+        // Menu bar accessibility / fetch status
+        .badgeLoading: "TokenDash - loading usage data",
+        .badgeToday: "TokenDash - %@ tokens today (%@)", .badgeTodayCache: "TokenDash - %@ tokens today (%@) | cache: %@",
         .partialEstimateShort: "partial estimate", .partialUsage: "Partial usage: %@ unavailable.",
         .unableToFetchUsage: "Unable to fetch usage from any source. Retrying…",
         // Notifications
@@ -307,9 +307,9 @@ enum L10n {
         .startSessionHint: "开始会话后可查看每小时用量。", .tokensCount: "%@ Tokens",
         .input: "输入", .output: "输出", .cachedTokens: "已缓存", .ago30m: "30 分钟前", .now: "现在",
         .noModelUsageToday: "今天暂无模型用量。", .model: "模型", .type: "类型",
-        // Menu bar tooltip / fetch status
-        .loadingUsageTooltip: "TokenDash - 正在加载用量数据",
-        .tooltipToday: "TokenDash - 今日 %@ Tokens（%@）", .tooltipTodayCache: "TokenDash - 今日 %@ Tokens（%@）| 缓存：%@",
+        // Menu bar accessibility / fetch status
+        .badgeLoading: "TokenDash - 正在加载用量数据",
+        .badgeToday: "TokenDash - 今日 %@ Tokens（%@）", .badgeTodayCache: "TokenDash - 今日 %@ Tokens（%@）| 缓存：%@",
         .partialEstimateShort: "部分估算", .partialUsage: "部分用量：%@ 不可用。",
         .unableToFetchUsage: "无法从任何数据源获取用量，正在重试…",
         // Notifications

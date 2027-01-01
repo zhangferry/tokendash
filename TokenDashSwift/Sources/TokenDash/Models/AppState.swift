@@ -15,7 +15,7 @@ import Combine
 
     // Badge
     var badgeImage: NSImage?
-    var tooltipText: String = "TokenDash"
+    var badgeAccessibilityLabel = L10n.t(.badgeLoading)
 
     // Popover data
     var isLoading = true
